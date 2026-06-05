@@ -1,0 +1,2 @@
+pyinstaller>=6.0
+dearpygui==2.3.1

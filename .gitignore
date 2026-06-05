@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.pyinstaller-tcl/
+.tmp-tcl-test/
+build/
+dist/
+.debug-tcl/
+ValleyModsManager.spec
