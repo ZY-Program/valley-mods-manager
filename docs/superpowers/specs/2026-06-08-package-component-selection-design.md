@@ -1,110 +1,126 @@
-# Package And Component Selection Design
+# 模组包与组件选中交互设计
 
-## Context
+## 背景
 
-The left sidebar currently renders one row per top-level mod folder through the `packages` view model. A package can contain multiple scanned components because each `manifest.json` becomes a component node. The dependency graph and the right detail panel are component-level views keyed by `selectedUid`.
+当前左侧列表通过 `packages` 视图模型渲染，每一行对应一个顶层模组文件夹。一个顶层文件夹下面可能包含多个 `manifest.json`，而每个 `manifest.json` 都会被扫描成一个具体组件节点。
 
-This creates confusing behavior: clicking a package row selects that package's `representative_uid`, so the graph and details show one component even though the sidebar row represents the whole folder.
+现在的问题是：依赖图和右侧详情面板都是按组件节点工作，也就是使用 `selectedUid` 表示当前选中的组件。但左侧列表展示的是文件夹/包。当用户点击左侧某个文件夹行时，前端会自动选中该包的 `representative_uid`，也就是包内的一个代表组件。这样会让用户误以为右侧详情是在解释整个文件夹，实际上右侧只是在解释其中一个组件。
 
-## Goal
+## 目标
 
-Keep the sidebar mapping as one row per top-level folder, but separate package selection from component selection.
+保留左侧“一行一个顶层文件夹”的列表结构，但把“选中文件夹”和“选中具体组件”拆开。
 
-Clicking a folder row should expand the folder and show package-level details without highlighting a dependency graph node. A graph node should only be highlighted after the user explicitly selects a component, either in the expanded sidebar row or in the graph.
+点击左侧文件夹行时，只展开该文件夹并显示包级详情，不高亮中部依赖图里的任何具体节点。只有当用户额外点击文件夹内部的某个组件，或者点击中部依赖图的某个节点时，才进入组件级选中状态。
 
-## Selection Model
+## 选择状态模型
 
-The frontend will track two selection values:
+前端新增并维护两个选择状态：
 
 - `selectedPackageKey: string | null`
 - `selectedUid: string | null`
 
-The states mean:
+它们的含义如下：
 
-- No package and no component: overview state.
-- Package selected and no component: package-level selection.
-- Package selected and component selected: component-level selection inside that package.
-- Component selected from the graph: derive and set its package key from the component's `top_dir_key`.
+- `selectedPackageKey` 和 `selectedUid` 都为空：没有选中任何内容，显示概览状态。
+- `selectedPackageKey` 有值，`selectedUid` 为空：只选中了某个文件夹/包。
+- `selectedPackageKey` 有值，`selectedUid` 有值：选中了某个文件夹内的具体组件。
+- 用户从中部依赖图点击组件节点时：先得到组件的 `unique_id`，再通过该组件的 `top_dir_key` 反推出所属文件夹，并设置 `selectedPackageKey`。
 
-## Sidebar Behavior
+## 左侧列表行为
 
-The sidebar continues to render one `PackageRow` per package.
+左侧继续渲染 `PackageRow`，也就是每个顶层文件夹一行。
 
-Clicking the package row:
+点击文件夹行时：
 
-- Sets `selectedPackageKey` to `item.top_key`.
-- Clears `selectedUid`.
-- Expands that package row.
-- Does not highlight any graph node.
+- 设置 `selectedPackageKey = item.top_key`。
+- 清空 `selectedUid`。
+- 自动展开该文件夹行。
+- 不高亮中部依赖图里的任何节点。
+- 右侧显示包级详情。
 
-The expanded package row shows all components from `item.node_uids`.
+展开后的文件夹行显示该文件夹内的所有组件，来源是 `item.node_uids`。
 
-Clicking a component in the expanded row:
+点击展开区里的某个组件时：
 
-- Keeps `selectedPackageKey` set to the parent package.
-- Sets `selectedUid` to that component's `unique_id`.
-- Highlights that component in the graph.
-- Shows component-level details on the right.
+- 保持 `selectedPackageKey` 为当前文件夹。
+- 设置 `selectedUid = 该组件的 unique_id`。
+- 中部依赖图高亮该组件节点及其相关依赖路径。
+- 右侧切换为组件级详情。
 
-The sidebar selected styling distinguishes:
+左侧样式需要区分两种状态：
 
-- Package selected.
-- Component selected inside the expanded package.
+- 当前文件夹被选中。
+- 当前文件夹内的某个组件被选中。
 
-## Graph Behavior
+## 中部依赖图行为
 
-The graph only highlights nodes and dependency paths when `selectedUid` is set.
+中部依赖图只有在 `selectedUid` 有值时，才高亮具体节点和依赖路径。
 
-Clicking a graph node:
+点击中部依赖图节点时：
 
-- Sets `selectedUid` to the clicked node UID.
-- Looks up the node's `top_dir_key`.
-- Sets `selectedPackageKey` to that `top_dir_key`.
-- Expands the matching sidebar package row.
-- Marks the matching component entry inside that package as selected.
+- 设置 `selectedUid = 被点击节点的 UID`。
+- 从节点数据里读取 `top_dir_key`。
+- 设置 `selectedPackageKey = 该节点的 top_dir_key`。
+- 左侧自动展开对应文件夹。
+- 左侧展开区内对应组件显示为选中状态。
+- 右侧显示组件级详情。
 
-Clicking graph background clears `selectedUid`. If a package is selected, the UI returns to package-level selection and the right panel shows package details.
+点击依赖图空白区域时：
 
-## Right Panel Behavior
+- 清空 `selectedUid`。
+- 如果当前仍有 `selectedPackageKey`，则回到包级选中状态。
+- 右侧显示包级详情，不再显示组件详情。
 
-The right panel has three states:
+## 右侧详情面板行为
 
-- Overview: no package and no component selected.
-- Package details: package selected, no component selected.
-- Component details: component selected.
+右侧详情面板分成三种状态：
 
-Package details show:
+- 概览：没有选中文件夹，也没有选中组件。
+- 包级详情：选中了文件夹，但没有选中具体组件。
+- 组件级详情：选中了具体组件。
 
-- Top-level folder label and enabled status.
-- Component count.
-- Package type badges.
-- Route badge.
-- Upstream dependency list from `package.upstream_uids`.
-- Downstream dependent list from `package.downstream_uids`.
-- Required and optional issue references.
-- Preview disable and preview enable actions for the selected package.
+包级详情显示：
 
-Component details keep the current component fields:
+- 顶层文件夹名称。
+- 启用/禁用状态。
+- 包内组件数量。
+- 包类型标签，例如 `DLL`、`内容包`、`混合包`。
+- 路线标签，例如 `主干`、`支线`、`可选`、`独立`、`风险节点`。
+- 整体上游依赖，来源于 `package.upstream_uids`。
+- 整体下游依赖，来源于 `package.downstream_uids`。
+- 必需依赖问题和可选依赖问题。
+- 对该文件夹执行的“预览关闭”和“预览启用”按钮。
 
-- Name, UniqueID, version, top-level folder, type, route.
-- Component dependencies.
-- Components that depend on it.
-- Risk references.
-- Preview disable and preview enable actions for the component's top-level package.
+组件级详情保留当前已有内容：
 
-## State Reconciliation
+- 组件名称。
+- UniqueID。
+- 版本。
+- 顶层目录。
+- 类型。
+- 路线。
+- 当前组件自己的依赖。
+- 依赖当前组件的其他组件。
+- 风险信息。
+- 对该组件所属文件夹执行的“预览关闭”和“预览启用”按钮。
 
-When scan results change because of filtering, rescanning, or applying an action plan:
+## 状态同步规则
 
-- If `selectedUid` still exists in `state.nodes`, keep it and refresh `selectedPackageKey` from the node.
-- If `selectedUid` no longer exists but `selectedPackageKey` still exists in `state.packages`, clear `selectedUid` and keep the package selected.
-- If `selectedPackageKey` no longer exists, clear both selections.
+当扫描结果变化时，例如搜索筛选、重新扫描、应用启用/禁用计划之后，需要校正当前选择状态。
 
-Filtering may remove packages that have no matched components. For packages that remain visible, the expanded package row can continue to show all components from `package.node_uids`; matched-component styling is optional and out of scope for the initial change. A package row remains selected if the package remains present in the filtered `packages` list.
+同步规则如下：
 
-## Data Requirements
+- 如果 `selectedUid` 仍然存在于 `state.nodes`，保留该组件选中，并从这个组件刷新 `selectedPackageKey`。
+- 如果 `selectedUid` 不存在了，但 `selectedPackageKey` 仍然存在于 `state.packages`，清空 `selectedUid`，保留文件夹选中，回到包级详情。
+- 如果 `selectedPackageKey` 也不存在了，清空 `selectedPackageKey` 和 `selectedUid`。
 
-The existing backend view model already provides the data needed:
+搜索筛选可能会让某些文件夹从左侧列表消失，因为它们没有任何匹配组件。对于仍然显示的文件夹，展开区可以继续展示 `package.node_uids` 里的所有组件。给匹配组件增加额外样式是可选增强，不属于本次初始改造范围。
+
+## 数据需求
+
+后端现有视图模型已经提供本次改造需要的数据，初始实现不需要改后端数据结构。
+
+需要使用的数据包括：
 
 - `packages[].top_key`
 - `packages[].label`
@@ -118,19 +134,19 @@ The existing backend view model already provides the data needed:
 - `packages[].optional_issue_refs`
 - `nodes[].top_dir_key`
 
-No backend data model change is required for the initial implementation.
+## 验证方式
 
-## Testing
+如果项目里已有前端测试框架，可以补充或更新相关交互测试。如果没有前端测试框架，就通过 Vite mock API 和真实扫描结果手动验证。
 
-Add or update frontend behavior checks if a test harness exists. If there is no frontend test harness, verify manually with the Vite mock API and a real scan:
+需要验证：
 
-- Clicking a multi-component package expands it and shows package details without graph highlight.
-- Clicking a component inside the package highlights exactly that component.
-- Clicking a graph node expands the matching package and selects the matching component entry.
-- Clicking graph background clears component highlight but keeps package details when a package is selected.
-- Filtering preserves or downgrades selection according to the reconciliation rules.
+- 点击包含多个组件的文件夹时，只展开文件夹并显示包级详情，中部依赖图不高亮节点。
+- 点击文件夹展开区里的组件时，中部依赖图只高亮该组件和相关依赖路径。
+- 点击中部依赖图节点时，左侧自动展开对应文件夹，并选中展开区里的对应组件。
+- 点击中部依赖图空白区域时，清空组件高亮，但如果已有文件夹选中，则保留包级详情。
+- 搜索筛选后，选择状态按同步规则保留、降级或清空。
 
-Run existing verification:
+实现后运行现有验证命令：
 
 - `python -m unittest discover -s tests`
 - `npm.cmd run typecheck`
