@@ -7,7 +7,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from .actions import ActionPlan, ActionPlanner, apply_action_plan
 from .models import ModNode, ScanResult
-from .scanner import discover_default_mods_path, scan_mods
+from .scanner import discover_default_game_path, scan_game
 from .state import Profile, StateStore
 
 
@@ -20,17 +20,17 @@ TOP_PAD = 50
 
 
 class ValleyModsManagerApp(tk.Tk):
-    def __init__(self, initial_mods_path: Path | None = None):
+    def __init__(self, initial_game_path: Path | None = None, initial_mods_path: Path | None = None):
         super().__init__()
         self.title("Valley Mods Manager")
         self.geometry("1320x820")
         self.minsize(1080, 680)
 
         self.store = StateStore()
-        default_path = initial_mods_path or self._initial_mods_path()
+        default_path = initial_game_path or _legacy_game_path(initial_mods_path) or self._initial_game_path()
         self.mods_path_var = tk.StringVar(value=str(default_path) if default_path else "")
         self.profile_var = tk.StringVar()
-        self.status_var = tk.StringVar(value="请选择 Mods 目录并扫描。")
+        self.status_var = tk.StringVar(value="请选择 Stardew Valley 游戏根目录并扫描。")
 
         self.scan: ScanResult | None = None
         self.planner: ActionPlanner | None = None
@@ -43,12 +43,12 @@ class ValleyModsManagerApp(tk.Tk):
         if default_path and default_path.exists():
             self.scan_current_path()
 
-    def _initial_mods_path(self) -> Path | None:
-        if self.store.data.last_mods_path:
-            stored = Path(self.store.data.last_mods_path)
+    def _initial_game_path(self) -> Path | None:
+        if self.store.data.last_game_path:
+            stored = Path(self.store.data.last_game_path)
             if stored.exists():
                 return stored
-        return discover_default_mods_path()
+        return discover_default_game_path()
 
     def _build_ui(self) -> None:
         self.columnconfigure(0, weight=1)
@@ -57,7 +57,7 @@ class ValleyModsManagerApp(tk.Tk):
         top = ttk.Frame(self, padding=(10, 8))
         top.grid(row=0, column=0, sticky="ew")
         top.columnconfigure(1, weight=1)
-        ttk.Label(top, text="Mods 目录").grid(row=0, column=0, sticky="w", padx=(0, 6))
+        ttk.Label(top, text="游戏目录").grid(row=0, column=0, sticky="w", padx=(0, 6))
         ttk.Entry(top, textvariable=self.mods_path_var).grid(row=0, column=1, sticky="ew", padx=(0, 6))
         ttk.Button(top, text="浏览", command=self.choose_mods_path).grid(row=0, column=2, padx=(0, 6))
         ttk.Button(top, text="扫描", command=self.scan_current_path).grid(row=0, column=3)
@@ -118,7 +118,7 @@ class ValleyModsManagerApp(tk.Tk):
 
     def choose_mods_path(self) -> None:
         initial = self.mods_path_var.get() or str(Path.home())
-        selected = filedialog.askdirectory(title="选择 Stardew Valley Mods 目录", initialdir=initial)
+        selected = filedialog.askdirectory(title="选择 Stardew Valley 游戏根目录", initialdir=initial)
         if selected:
             self.mods_path_var.set(selected)
             self.scan_current_path()
@@ -126,13 +126,13 @@ class ValleyModsManagerApp(tk.Tk):
     def scan_current_path(self) -> None:
         path = Path(self.mods_path_var.get())
         if not path.exists() or not path.is_dir():
-            messagebox.showerror("路径无效", "请选择有效的 Mods 目录。")
+            messagebox.showerror("路径无效", "请选择有效的 Stardew Valley 游戏根目录。")
             return
         try:
-            self.scan = scan_mods(path)
+            self.scan = scan_game(path)
             self.planner = ActionPlanner(self.scan)
             self.selected_uid = None
-            self.store.set_last_mods_path(path)
+            self.store.set_last_game_path(path)
             self.populate_tree()
             self.draw_graph()
             self.show_overview()
@@ -315,6 +315,8 @@ class ValleyModsManagerApp(tk.Tk):
             "扫描概览",
             "",
             f"Mods 目录：{self.scan.mods_path}",
+            f"游戏目录：{self.scan.game_path or '未知'}",
+            f"SMAPI：{'已检测到' if self.scan.smapi and self.scan.smapi.installed else '未检测到'}",
             f"组件数量：{len(self.scan.nodes)}",
             f"顶层模组组：{len(self.scan.top_dirs)}",
             f"缺失必需依赖：{missing_required}",
@@ -402,7 +404,7 @@ class ValleyModsManagerApp(tk.Tk):
 
     def save_profile(self) -> None:
         if not self.scan:
-            messagebox.showinfo("未扫描", "请先扫描 Mods 目录。")
+            messagebox.showinfo("未扫描", "请先扫描游戏目录。")
             return
         name = simpledialog.askstring("保存配置组", "配置组名称：", parent=self)
         if not name:
@@ -415,7 +417,7 @@ class ValleyModsManagerApp(tk.Tk):
 
     def preview_apply_profile(self) -> None:
         if not self.scan or not self.planner:
-            messagebox.showinfo("未扫描", "请先扫描 Mods 目录。")
+            messagebox.showinfo("未扫描", "请先扫描游戏目录。")
             return
         name = self.profile_var.get()
         profile = self.store.data.profiles.get(name)
@@ -464,6 +466,12 @@ def _ellipsize(text: str, limit: int) -> str:
     return textwrap.shorten(squashed, width=limit, placeholder="...")
 
 
-def run_app(initial_mods_path: Path | None = None) -> None:
-    app = ValleyModsManagerApp(initial_mods_path=initial_mods_path)
+def run_app(initial_game_path: Path | None = None, initial_mods_path: Path | None = None) -> None:
+    app = ValleyModsManagerApp(initial_game_path=initial_game_path, initial_mods_path=initial_mods_path)
     app.mainloop()
+
+
+def _legacy_game_path(mods_path: Path | None) -> Path | None:
+    if mods_path is None:
+        return None
+    return mods_path.parent if mods_path.name.lower() == "mods" else mods_path

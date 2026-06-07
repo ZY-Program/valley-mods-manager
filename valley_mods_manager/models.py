@@ -76,11 +76,34 @@ class VortexInfo:
 
 
 @dataclass
+class SmapiInfo:
+    game_path: Path
+    executable_path: Path | None
+    config_path: Path | None
+    internal_path: Path | None = None
+
+    @property
+    def installed(self) -> bool:
+        return self.executable_path is not None or self.config_path is not None or self.internal_path is not None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "game_path": str(self.game_path),
+            "executable_path": str(self.executable_path) if self.executable_path else None,
+            "config_path": str(self.config_path) if self.config_path else None,
+            "internal_path": str(self.internal_path) if self.internal_path else None,
+            "installed": self.installed,
+        }
+
+
+@dataclass
 class ScanResult:
     mods_path: Path
     nodes: dict[str, ModNode]
     top_dirs: dict[str, TopDirState]
     parse_errors: list[ParseError]
+    game_path: Path | None = None
+    smapi: SmapiInfo | None = None
     vortex: VortexInfo | None = None
 
     def nodes_for_top(self, top_key: str) -> list[ModNode]:

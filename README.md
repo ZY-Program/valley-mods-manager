@@ -1,6 +1,6 @@
 # Valley Mods Manager
 
-Windows 桌面工具，用于扫描 Stardew Valley 的 `Mods` 目录、绘制模组依赖图，并在确认后通过“文件夹名前加点号”的方式启用/禁用顶层模组组。当前默认界面使用 Dear PyGui。
+Windows 桌面工具，用于扫描 Stardew Valley 游戏根目录下的 `Mods` 目录、绘制模组依赖路线图，并在确认后通过“文件夹名前加点号”的方式启用/禁用顶层模组组。当前默认界面使用 Dear PyGui。
 
 ## 功能
 
@@ -12,6 +12,7 @@ Windows 桌面工具，用于扫描 Stardew Valley 的 `Mods` 目录、绘制模
 - 支持保存和应用配置组。
 - 应用变更前保存快照到 `%APPDATA%\ValleyModsManager\state.json`。
 - 检测 Vortex hardlink 部署并提示风险。
+- 从游戏根目录检测 SMAPI 痕迹，并在路线图中作为普通组件节点显示。
 
 ## 开发运行
 
@@ -28,7 +29,7 @@ python main.py --tk
 只读扫描摘要：
 
 ```powershell
-python main.py --summary --mods-path "C:\Program Files (x86)\Steam\steamapps\common\Stardew Valley\Mods"
+python main.py --summary --game-path "C:\Program Files (x86)\Steam\steamapps\common\Stardew Valley"
 ```
 
 运行测试：

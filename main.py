@@ -5,21 +5,25 @@ import importlib
 import json
 from pathlib import Path
 
-from valley_mods_manager.scanner import discover_default_mods_path, scan_mods
+from valley_mods_manager.scanner import discover_default_game_path, scan_game, scan_mods
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Valley Mods Manager")
-    parser.add_argument("--mods-path", help="Path to Stardew Valley Mods directory")
+    parser.add_argument("--game-path", help="Path to Stardew Valley game directory")
+    parser.add_argument("--mods-path", help="Path to Stardew Valley Mods directory (legacy)")
     parser.add_argument("--summary", action="store_true", help="Print a read-only scan summary and exit")
     parser.add_argument("--tk", action="store_true", help="Use the legacy Tkinter UI")
     args = parser.parse_args()
 
     if args.summary:
-        mods_path = Path(args.mods_path) if args.mods_path else discover_default_mods_path()
-        result = scan_mods(mods_path) if mods_path else None
+        if args.mods_path:
+            result = scan_mods(Path(args.mods_path))
+        else:
+            game_path = Path(args.game_path) if args.game_path else discover_default_game_path()
+            result = scan_game(game_path) if game_path else None
         if result is None:
-            print(json.dumps({"error": "Mods path not found"}, ensure_ascii=False, indent=2))
+            print(json.dumps({"error": "Game path not found"}, ensure_ascii=False, indent=2))
             return
 
         spacecore_refs = [
@@ -34,7 +38,9 @@ def main() -> None:
             if dep.unique_id == "spacechase0.SpaceCore"
         ]
         payload = {
+            "game_path": str(result.game_path) if result.game_path else None,
             "mods_path": str(result.mods_path),
+            "smapi": result.smapi.to_dict() if result.smapi else None,
             "manifest_count": len(result.nodes),
             "top_dir_count": len(result.top_dirs),
             "parse_error_count": len(result.parse_errors),
@@ -46,16 +52,24 @@ def main() -> None:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return
 
+    initial_game_path = Path(args.game_path) if args.game_path else _legacy_game_path(args.mods_path)
+
     if args.tk:
         run_app = importlib.import_module("valley_mods_manager.app").run_app
-        run_app(initial_mods_path=Path(args.mods_path) if args.mods_path else None)
+        run_app(initial_game_path=initial_game_path)
     else:
         from valley_mods_manager.dpi import enable_high_dpi_awareness
 
         enable_high_dpi_awareness()
         from valley_mods_manager.dpg_app import run_dpg_app
 
-        run_dpg_app(initial_mods_path=Path(args.mods_path) if args.mods_path else None)
+        run_dpg_app(initial_game_path=initial_game_path)
+
+def _legacy_game_path(mods_path: str | None) -> Path | None:
+    if not mods_path:
+        return None
+    path = Path(mods_path)
+    return path.parent if path.name.lower() == "mods" else path
 
 
 if __name__ == "__main__":
