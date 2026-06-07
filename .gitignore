@@ -5,6 +5,7 @@ __pycache__/
 build/
 dist/
 .debug-tcl/
+.worktrees/
 ValleyModsManager.spec
 web/node_modules/
 web/dist/
