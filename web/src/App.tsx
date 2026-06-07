@@ -29,7 +29,7 @@ export default function App() {
   const [pathInput, setPathInput] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('全部');
-  const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ packageKey: string | null; uid: string | null }>({ packageKey: null, uid: null });
   const [selectedProfile, setSelectedProfile] = useState('');
   const [profileName, setProfileName] = useState('');
   const [plan, setPlan] = useState<ActionPlan | null>(null);
@@ -73,17 +73,38 @@ export default function App() {
 
   const nodeMap = useMemo(() => new Map((state?.nodes ?? []).map((node) => [node.unique_id, node])), [state]);
   const rectMap = useMemo(() => new Map((state?.layout?.rects ?? []).map((rect) => [rect.uid, rect])), [state]);
+  const selectedUid = selection.uid;
+  const selectedPackageKey = selection.packageKey;
   const selectedNode = selectedUid ? nodeMap.get(selectedUid) ?? null : null;
-  const selectedPackage = selectedNode
-    ? state?.packages.find((item) => item.top_key === selectedNode.top_dir_key) ?? null
+  const selectedPackage = selectedPackageKey
+    ? state?.packages.find((item) => item.top_key === selectedPackageKey) ?? null
     : null;
   const relatedUids = useMemo(() => buildRelatedSet(selectedUid, nodeMap, state), [selectedUid, nodeMap, state]);
+  const selectedActionTopKey = selectedNode?.top_dir_key ?? selectedPackage?.top_key ?? null;
 
-  function selectUid(uid: string | null) {
-    setSelectedUid(uid);
-    if (uid) {
+  function selectPackage(topKey: string) {
+    setSelection({ packageKey: topKey, uid: null });
+  }
+
+  function selectNode(uid: string) {
+    if (uid === VIRTUAL_SMAPI_UID) {
+      setSelection({ packageKey: null, uid });
       setSelectionRequest((request) => request + 1);
+      return;
     }
+
+    const node = nodeMap.get(uid);
+    if (!node || !state?.packages.some((item) => item.top_key === node.top_dir_key)) {
+      setSelection((current) => ({ packageKey: current.packageKey, uid: null }));
+      return;
+    }
+
+    setSelection({ packageKey: node.top_dir_key, uid });
+    setSelectionRequest((request) => request + 1);
+  }
+
+  function clearNodeSelection() {
+    setSelection((current) => ({ ...current, uid: null }));
   }
 
   async function run(task: () => Promise<void>, showBusy = true) {
@@ -103,13 +124,34 @@ export default function App() {
       setError(response.error || '操作失败。');
     }
     if (response.state) {
-      setState(response.state);
-      setPathInput(response.state.game_path || pathInput);
-      setSearch(response.state.search ?? '');
-      setStatusFilter(response.state.status_filter || '全部');
-      if (selectedUid && !response.state.nodes.some((node) => node.unique_id === selectedUid) && selectedUid !== VIRTUAL_SMAPI_UID) {
-        setSelectedUid(null);
-      }
+      const nextState = response.state;
+      setState(nextState);
+      setPathInput(nextState.game_path || pathInput);
+      setSearch(nextState.search ?? '');
+      setStatusFilter(nextState.status_filter || '全部');
+
+      const visiblePackageKeys = new Set(nextState.packages.map((item) => item.top_key));
+      const matchedUids = new Set(nextState.layout?.route?.match_uids ?? nextState.nodes.map((node) => node.unique_id));
+
+      setSelection((current) => {
+        if (current.uid === VIRTUAL_SMAPI_UID) {
+          return { packageKey: null, uid: current.uid };
+        }
+        if (current.uid) {
+          const nextNode = nextState.nodes.find((node) => node.unique_id === current.uid);
+          if (nextNode && matchedUids.has(current.uid) && visiblePackageKeys.has(nextNode.top_dir_key)) {
+            return { packageKey: nextNode.top_dir_key, uid: current.uid };
+          }
+          if (current.packageKey && visiblePackageKeys.has(current.packageKey)) {
+            return { packageKey: current.packageKey, uid: null };
+          }
+          return { packageKey: null, uid: null };
+        }
+        if (current.packageKey && visiblePackageKeys.has(current.packageKey)) {
+          return current;
+        }
+        return { packageKey: null, uid: null };
+      });
     }
     if (showMessage && response.message) {
       setNotice(response.message);
@@ -120,8 +162,8 @@ export default function App() {
     await run(async () => {
       const api = await getApi();
       const response = await api.scan_game_path(pathInput);
-      setSelectedUid(null);
       applyResponse(response);
+      setSelection({ packageKey: null, uid: null });
     });
   }
 
@@ -136,20 +178,20 @@ export default function App() {
       if (response.path) {
         setPathInput(response.path);
         const scanResponse = await api.scan_game_path(response.path);
-        setSelectedUid(null);
         applyResponse(scanResponse);
+        setSelection({ packageKey: null, uid: null });
       }
     });
   }
 
   async function previewDisable() {
-    if (!selectedNode) return;
-    await previewPlan((await getApi()).plan_disable_top(selectedNode.top_dir_key));
+    if (!selectedActionTopKey) return;
+    await previewPlan((await getApi()).plan_disable_top(selectedActionTopKey));
   }
 
   async function previewEnable() {
-    if (!selectedNode) return;
-    await previewPlan((await getApi()).plan_enable_top(selectedNode.top_dir_key));
+    if (!selectedActionTopKey) return;
+    await previewPlan((await getApi()).plan_enable_top(selectedActionTopKey));
   }
 
   async function previewProfile() {
@@ -253,8 +295,10 @@ export default function App() {
                   key={item.top_key}
                   item={item}
                   nodeMap={nodeMap}
-                  selected={item.top_key === selectedPackage?.top_key}
-                  onSelect={() => selectUid(item.representative_uid ?? item.node_uids[0] ?? null)}
+                  selected={item.top_key === selectedPackageKey}
+                  selectedUid={selectedUid}
+                  onSelectPackage={() => selectPackage(item.top_key)}
+                  onSelectComponent={(uid) => selectNode(uid)}
                 />
               ))
             ) : (
@@ -287,8 +331,8 @@ export default function App() {
             dragRef={dragRef}
             setZoom={setZoom}
             setPan={setPan}
-            selectUid={selectUid}
-            clearSelection={() => setSelectedUid(null)}
+            selectUid={selectNode}
+            clearSelection={clearNodeSelection}
           />
         </section>
 
@@ -298,6 +342,7 @@ export default function App() {
             node={selectedNode}
             selectedUid={selectedUid}
             selectedPackage={selectedPackage}
+            nodeMap={nodeMap}
             onDisable={previewDisable}
             onEnable={previewEnable}
           />
@@ -358,11 +403,12 @@ function GraphView({
   dragRef: React.MutableRefObject<{ x: number; y: number } | null>;
   setZoom: (zoom: number) => void;
   setPan: (pan: { x: number; y: number }) => void;
-  selectUid: (uid: string | null) => void;
+  selectUid: (uid: string) => void;
   clearSelection: () => void;
 }) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const latestZoom = useRef(zoom);
+  const pointerRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [smoothPan, setSmoothPan] = useState(false);
   const layout = state?.layout;
   const route = layout?.route;
@@ -395,6 +441,9 @@ function GraphView({
     if (!dragRef.current) return;
     const dx = event.clientX - dragRef.current.x;
     const dy = event.clientY - dragRef.current.y;
+    if (pointerRef.current && (Math.abs(event.clientX - pointerRef.current.x) > 4 || Math.abs(event.clientY - pointerRef.current.y) > 4)) {
+      pointerRef.current.moved = true;
+    }
     dragRef.current = { x: event.clientX, y: event.clientY };
     setPan({ x: pan.x + dx, y: pan.y + dy });
   }
@@ -419,6 +468,7 @@ function GraphView({
   }
 
   function nodeOpacity(uid: string) {
+    if (uid === selectedUid) return 1;
     const isVirtual = virtualUids.has(uid);
     const matched = isVirtual || !matchActive || matchSet.has(uid);
     const related = !selectedUid || relatedUids.has(uid);
@@ -435,6 +485,7 @@ function GraphView({
         if ((event.target as Element).closest('[data-node]')) return;
         setSmoothPan(false);
         dragRef.current = { x: event.clientX, y: event.clientY };
+        pointerRef.current = { x: event.clientX, y: event.clientY, moved: false };
         (event.currentTarget as SVGSVGElement).setPointerCapture(event.pointerId);
       }}
       onPointerMove={onPointerMove}
@@ -442,7 +493,11 @@ function GraphView({
         dragRef.current = null;
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) clearSelection();
+        if ((event.target as Element).closest('[data-node]')) return;
+        if (!pointerRef.current?.moved) {
+          clearSelection();
+        }
+        pointerRef.current = null;
       }}
     >
       <defs>
@@ -582,6 +637,7 @@ function DetailsPanel({
   node,
   selectedUid,
   selectedPackage,
+  nodeMap,
   onDisable,
   onEnable
 }: {
@@ -589,6 +645,7 @@ function DetailsPanel({
   node: ModNode | null;
   selectedUid: string | null;
   selectedPackage: PackageSummary | null;
+  nodeMap: Map<string, ModNode>;
   onDisable: () => void;
   onEnable: () => void;
 }) {
@@ -598,6 +655,46 @@ function DetailsPanel({
         <h2>SMAPI</h2>
         <p className="muted">路线入口</p>
         <InfoRows rows={[['连接主干', String(state?.layout?.route?.trunk_roots.length ?? 0)], ['游戏目录', state?.game_path || '未设置']]} />
+      </section>
+    );
+  }
+
+  if (!node && selectedPackage) {
+    const componentNames = selectedPackage.node_uids.map((uid) => nodeLabel(uid, nodeMap));
+    const upstream = selectedPackage.upstream_uids.map((uid) => nodeLabel(uid, nodeMap));
+    const downstream = selectedPackage.downstream_uids.map((uid) => nodeLabel(uid, nodeMap));
+    const issueRefs = [
+      ...selectedPackage.required_issue_refs.map((ref) => `必需：${ref}`),
+      ...selectedPackage.optional_issue_refs.map((ref) => `可选：${ref}`)
+    ];
+    return (
+      <section className="details-section">
+        <div className="details-heading">
+          <h2>{selectedPackage.label}</h2>
+          <StatusBadge enabled={selectedPackage.enabled} />
+        </div>
+        <InfoRows
+          rows={[
+            ['顶层目录', selectedPackage.top_key],
+            ['组件数量', String(selectedPackage.node_uids.length)],
+            ['类型', selectedPackage.type_badges.join(' / ') || '未知'],
+            ['路线', selectedPackage.route_badge]
+          ]}
+        />
+        <div className="action-row">
+          <button className="action-button danger" onClick={onDisable}>
+            <PowerOff size={16} />
+            <span>预览关闭</span>
+          </button>
+          <button className="action-button" onClick={onEnable}>
+            <Power size={16} />
+            <span>预览启用</span>
+          </button>
+        </div>
+        <IssueList title="包内组件" values={componentNames} empty="无" />
+        <IssueList title="上游依赖" values={upstream} empty="无" />
+        <IssueList title="下游依赖" values={downstream} empty="无" />
+        {issueRefs.length ? <IssueList title="风险" values={issueRefs} danger /> : null}
       </section>
     );
   }
@@ -681,12 +778,16 @@ function PackageRow({
   item,
   nodeMap,
   selected,
-  onSelect
+  selectedUid,
+  onSelectPackage,
+  onSelectComponent
 }: {
   item: PackageSummary;
   nodeMap: Map<string, ModNode>;
   selected: boolean;
-  onSelect: () => void;
+  selectedUid: string | null;
+  onSelectPackage: () => void;
+  onSelectComponent: (uid: string) => void;
 }) {
   const statusLabel = item.enabled ? '启用' : '禁用';
   const routeBadgeClass = badgeClass(item.route_badge);
@@ -699,6 +800,9 @@ function PackageRow({
     ...item.optional_issue_refs.map((ref) => `可选：${ref}`)
   ];
   const components = item.node_uids.map((uid) => nodeLabel(uid, nodeMap));
+  const componentNodes = item.node_uids
+    .map((uid) => nodeMap.get(uid))
+    .filter((node): node is ModNode => Boolean(node));
   const firstDetail = upstream.length ? { label: '上游依赖', values: upstream } : { label: '包内组件', values: components };
   const secondDetail = issueRefs.length
     ? { label: '问题依赖', values: issueRefs }
@@ -708,7 +812,7 @@ function PackageRow({
 
   return (
     <div className={`package-item ${selected ? 'selected' : ''}`}>
-      <button className={`package-row ${selected ? 'selected' : ''} ${item.risk_count ? 'risk' : ''} ${!item.enabled ? 'disabled' : ''}`} onClick={onSelect}>
+      <button className={`package-row ${selected ? 'selected' : ''} ${item.risk_count ? 'risk' : ''} ${!item.enabled ? 'disabled' : ''}`} onClick={onSelectPackage}>
         <span className="package-status-mark" aria-hidden="true" />
         <div className="package-main">
           <span className="package-name">{item.label}</span>
@@ -730,6 +834,22 @@ function PackageRow({
         <div className="package-expand">
           <PackageDetailLine label={firstDetail.label} values={firstDetail.values} />
           {secondDetail ? <PackageDetailLine label={secondDetail.label} values={secondDetail.values} danger={Boolean(issueRefs.length)} /> : null}
+          <div className="component-list">
+            <span className="package-detail-label">包内组件</span>
+            {componentNodes.map((node) => (
+              <button
+                key={node.unique_id}
+                className={`component-row ${selectedUid === node.unique_id ? 'selected' : ''} ${!node.enabled ? 'disabled' : ''}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSelectComponent(node.unique_id);
+                }}
+              >
+                <span className="component-name">{node.name}</span>
+                <span className="component-meta">{componentType(node)}</span>
+              </button>
+            ))}
+          </div>
         </div>
       ) : null}
     </div>

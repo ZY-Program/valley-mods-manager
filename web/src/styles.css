@@ -434,6 +434,12 @@ select:focus {
   min-width: 0;
 }
 
+.component-list {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
 .package-detail-label {
   color: var(--side-muted);
   font-size: 10px;
@@ -475,6 +481,53 @@ select:focus {
   border-color: rgba(100, 117, 135, 0.3);
   background: rgba(100, 117, 135, 0.12);
   color: #a7b4c0;
+}
+
+.component-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 26px;
+  border: 1px solid rgba(91, 168, 255, 0.24);
+  border-radius: 5px;
+  background: rgba(54, 129, 204, 0.1);
+  color: #cfe2f5;
+  padding: 4px 7px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.component-row:hover,
+.component-row.selected {
+  border-color: rgba(91, 168, 255, 0.55);
+  background: rgba(54, 129, 204, 0.22);
+}
+
+.component-row.selected {
+  box-shadow: inset 3px 0 0 #5ba8ff;
+}
+
+.component-row.disabled {
+  color: #95a2ae;
+  background: rgba(100, 117, 135, 0.1);
+  border-color: rgba(100, 117, 135, 0.24);
+}
+
+.component-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.component-meta {
+  color: #9fb0c2;
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 .graph-panel {
