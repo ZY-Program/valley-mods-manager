@@ -6,3 +6,5 @@ build/
 dist/
 .debug-tcl/
 ValleyModsManager.spec
+web/node_modules/
+web/dist/

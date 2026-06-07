@@ -5,10 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import dearpygui.dearpygui as dpg
-
 from valley_mods_manager.actions import ActionPlanner, apply_action_plan
-from valley_mods_manager.dpg_app import DearPyGuiApp, build_package_summaries
 from valley_mods_manager.graph_layout import (
     VIRTUAL_SMAPI_UID,
     ViewTransform,
@@ -23,8 +20,10 @@ from valley_mods_manager.graph_layout import (
     route_highlight_info,
 )
 from valley_mods_manager.jsonc import loads_jsonc
+from valley_mods_manager.package_summary import build_package_summaries
 from valley_mods_manager.scanner import SMAPI_NODE_UID, scan_game, scan_mods
-from valley_mods_manager.state import Profile
+from valley_mods_manager.state import Profile, StateStore
+from valley_mods_manager.web_api import WebApi
 
 
 class JsoncTests(unittest.TestCase):
@@ -486,146 +485,84 @@ class PackageSummaryTests(unittest.TestCase):
             self.assertEqual(bundle.route_badge, "主干")
 
 
-class DearPyGuiSmokeTests(unittest.TestCase):
-    def test_route_group_list_rebuilds_without_container_errors(self) -> None:
+class WebApiTests(unittest.TestCase):
+    def test_initial_state_scans_and_returns_serializable_view_model(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _write_manifest(root / "Core", "Example.Core", "Core")
-            _write_manifest(root / "Child", "Example.Child", "Child", dependencies=[{"UniqueID": "Example.Core"}])
-            result = scan_mods(root)
-
-            dpg.create_context()
-            try:
-                app = DearPyGuiApp(initial_mods_path=root)
-                app._create_theme()
-                app._build_ui()
-                self.assertFalse(dpg.does_item_exist("optional_layer_toggle"))
-                app.scan = result
-                app.rebuild_module_list()
-                self.assertEqual(app.layout.mode if app.layout else None, "route")
-                app.select_node("Example.Child")
-                self.assertEqual(app.selected_uid, "Example.Child")
-                self.assertEqual(app.layout.mode if app.layout else None, "route")
-            finally:
-                dpg.destroy_context()
-
-    def test_virtual_smapi_route_node_can_be_selected_and_centered(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            game_root = Path(tmp)
+            game_root = Path(tmp) / "Game"
             mods_root = game_root / "Mods"
+            state_path = Path(tmp) / "state.json"
+            (game_root / "StardewModdingAPI.exe").parent.mkdir(parents=True, exist_ok=True)
             (game_root / "StardewModdingAPI.exe").write_bytes(b"")
+            _write_manifest(mods_root / "Core", "Example.Core", "Core", dll=True)
+            _write_manifest(mods_root / "Child", "Example.Child", "Child", dependencies=[{"UniqueID": "Example.Core"}])
+
+            api = WebApi(initial_game_path=game_root, store=StateStore(state_path))
+            response = api.get_initial_state()
+
+            self.assertTrue(response["ok"])
+            state = response["state"]
+            self.assertEqual(state["game_path"], str(game_root))
+            self.assertEqual(state["summary"]["manifest_count"], 2)
+            self.assertEqual(len(state["nodes"]), 2)
+            self.assertTrue(state["layout"]["route"]["edges"])
+            self.assertTrue(any(package["top_key"] == "Core" for package in state["packages"]))
+
+    @patch("valley_mods_manager.actions.is_game_running", return_value=False)
+    def test_plan_id_is_required_and_valid_plan_applies_once(self, _running: object) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            game_root = Path(tmp) / "Game"
+            mods_root = game_root / "Mods"
+            state_path = Path(tmp) / "state.json"
             _write_manifest(mods_root / "Core", "Example.Core", "Core")
             _write_manifest(mods_root / "Child", "Example.Child", "Child", dependencies=[{"UniqueID": "Example.Core"}])
-            result = scan_game(game_root)
 
-            dpg.create_context()
-            try:
-                app = DearPyGuiApp(initial_game_path=game_root)
-                app._create_theme()
-                app._build_ui()
-                app.scan = result
-                app.update_layout()
-                app.select_node(VIRTUAL_SMAPI_UID)
-                self.assertEqual(app.selected_uid, VIRTUAL_SMAPI_UID)
-                self.assertIsNotNone(app._graph_animation)
-                app.redraw_graph()
-            finally:
-                dpg.destroy_context()
+            api = WebApi(initial_game_path=game_root, store=StateStore(state_path))
+            self.assertTrue(api.get_initial_state()["ok"])
 
-    def test_real_trunk_root_selection_does_not_highlight_virtual_smapi(self) -> None:
+            invalid = api.apply_plan("missing")
+            self.assertFalse(invalid["ok"])
+            self.assertIn("不存在", invalid["error"])
+
+            plan_response = api.plan_disable_top("Core")
+            plan = plan_response["plan"]
+            self.assertFalse(plan["blocked"])
+            self.assertTrue(plan["id"])
+
+            applied = api.apply_plan(plan["id"])
+            self.assertTrue(applied["ok"])
+            self.assertFalse((mods_root / "Core").exists())
+            self.assertTrue((mods_root / ".Core").exists())
+            self.assertTrue((mods_root / ".Child").exists())
+
+            replay = api.apply_plan(plan["id"])
+            self.assertFalse(replay["ok"])
+
+    @patch("valley_mods_manager.actions.is_game_running", return_value=False)
+    def test_save_profile_and_plan_profile_application(self, _running: object) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            game_root = Path(tmp)
+            game_root = Path(tmp) / "Game"
             mods_root = game_root / "Mods"
-            (game_root / "StardewModdingAPI.exe").write_bytes(b"")
-            _write_manifest(mods_root / "Core", "Example.Core", "Core")
-            _write_manifest(mods_root / "Child", "Example.Child", "Child", dependencies=[{"UniqueID": "Example.Core"}])
-            result = scan_game(game_root)
+            state_path = Path(tmp) / "state.json"
+            _write_manifest(mods_root / "A", "A.Core", "A")
+            _write_manifest(mods_root / ".B", "B.Mod", "B")
 
-            dpg.create_context()
-            try:
-                app = DearPyGuiApp(initial_game_path=game_root)
-                app._create_theme()
-                app._build_ui()
-                app.scan = result
-                app.update_layout()
-                app.select_node("Example.Core")
-                related = app._related_for_current_layout(route_highlight_info(result, "Example.Core"))
-                self.assertIn("Example.Core", related)
-                self.assertNotIn(VIRTUAL_SMAPI_UID, related)
-            finally:
-                dpg.destroy_context()
+            api = WebApi(initial_game_path=game_root, store=StateStore(state_path))
+            self.assertTrue(api.get_initial_state()["ok"])
+            saved = api.save_profile("baseline")
 
-    def test_real_downstream_selection_highlights_virtual_smapi_when_upstream_contains_route_root(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            game_root = Path(tmp)
-            mods_root = game_root / "Mods"
-            (game_root / "StardewModdingAPI.exe").write_bytes(b"")
-            _write_manifest(mods_root / "Core", "Example.Core", "Core")
-            _write_manifest(mods_root / "Child", "Example.Child", "Child", dependencies=[{"UniqueID": "Example.Core"}])
-            result = scan_game(game_root)
+            self.assertTrue(saved["ok"])
+            self.assertEqual(saved["state"]["profiles"][0]["name"], "baseline")
 
-            dpg.create_context()
-            try:
-                app = DearPyGuiApp(initial_game_path=game_root)
-                app._create_theme()
-                app._build_ui()
-                app.scan = result
-                app.update_layout()
-                app.select_node("Example.Child")
-                related = app._related_for_current_layout(route_highlight_info(result, "Example.Child"))
-                self.assertIn("Example.Core", related)
-                self.assertIn(VIRTUAL_SMAPI_UID, related)
-            finally:
-                dpg.destroy_context()
+            _write_manifest(mods_root / "B", "B.Mod", "B")
+            if (mods_root / ".B").exists():
+                (mods_root / ".B" / "manifest.json").unlink()
+                (mods_root / ".B").rmdir()
+            api.scan_game_path(str(game_root))
+            plan_response = api.plan_apply_profile("baseline")
 
-    def test_route_graph_redraws_without_drawlist_errors(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _write_manifest(root / "Core", "Example.Core", "Core")
-            _write_manifest(root / "Child", "Example.Child", "Child", dependencies=[{"UniqueID": "Example.Core"}])
-            _write_manifest(root / "Grandchild", "Example.Grandchild", "Grandchild", dependencies=[{"UniqueID": "Example.Child"}])
-            result = scan_mods(root)
-
-            dpg.create_context()
-            try:
-                app = DearPyGuiApp(initial_mods_path=root)
-                app._create_theme()
-                app._build_ui()
-                app.scan = result
-                app.select_node("Example.Child")
-                self.assertEqual(set(app.layout.rects) if app.layout else set(), set(result.nodes))
-                self.assertIsNotNone(app._graph_animation)
-                self.assertLessEqual(app._route_edge_thickness("main", highlighted=True), 4.1)
-                self.assertLessEqual(app._route_edge_thickness("secondary", highlighted=False), 1.6)
-                app.redraw_graph()
-                app.clear_selection()
-                app.redraw_graph()
-            finally:
-                dpg.destroy_context()
-
-    def test_route_selection_reuses_existing_layout(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _write_manifest(root / "Core", "Example.Core", "Core")
-            _write_manifest(root / "Child", "Example.Child", "Child", dependencies=[{"UniqueID": "Example.Core"}])
-            result = scan_mods(root)
-
-            dpg.create_context()
-            try:
-                app = DearPyGuiApp(initial_mods_path=root)
-                app._create_theme()
-                app._build_ui()
-                app.scan = result
-                app.update_layout()
-                layout = app.layout
-
-                app.select_node("Example.Child")
-                self.assertIs(app.layout, layout)
-
-                app.clear_selection()
-                self.assertIs(app.layout, layout)
-            finally:
-                dpg.destroy_context()
+            self.assertTrue(plan_response["ok"])
+            self.assertEqual(plan_response["plan"]["title"], "应用配置组：baseline")
+            self.assertTrue(any(operation["top_dir_key"] == "B" for operation in plan_response["plan"]["operations"]))
 
 
 def _write_manifest(

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 from pathlib import Path
 
@@ -13,7 +12,7 @@ def main() -> None:
     parser.add_argument("--game-path", help="Path to Stardew Valley game directory")
     parser.add_argument("--mods-path", help="Path to Stardew Valley Mods directory (legacy)")
     parser.add_argument("--summary", action="store_true", help="Print a read-only scan summary and exit")
-    parser.add_argument("--tk", action="store_true", help="Use the legacy Tkinter UI")
+    parser.add_argument("--web-dev-url", help="Load the Web UI from a Vite development server")
     args = parser.parse_args()
 
     if args.summary:
@@ -53,17 +52,10 @@ def main() -> None:
         return
 
     initial_game_path = Path(args.game_path) if args.game_path else _legacy_game_path(args.mods_path)
+    from valley_mods_manager.web_app import run_web_app
 
-    if args.tk:
-        run_app = importlib.import_module("valley_mods_manager.app").run_app
-        run_app(initial_game_path=initial_game_path)
-    else:
-        from valley_mods_manager.dpi import enable_high_dpi_awareness
+    run_web_app(initial_game_path=initial_game_path, dev_url=args.web_dev_url)
 
-        enable_high_dpi_awareness()
-        from valley_mods_manager.dpg_app import run_dpg_app
-
-        run_dpg_app(initial_game_path=initial_game_path)
 
 def _legacy_game_path(mods_path: str | None) -> Path | None:
     if not mods_path:

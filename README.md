@@ -1,6 +1,6 @@
 # Valley Mods Manager
 
-Windows 桌面工具，用于扫描 Stardew Valley 游戏根目录下的 `Mods` 目录、绘制模组依赖路线图，并在确认后通过“文件夹名前加点号”的方式启用/禁用顶层模组组。当前默认界面使用 Dear PyGui。
+Windows 桌面工具，用于扫描 Stardew Valley 游戏根目录下的 `Mods` 目录、绘制模组依赖路线图，并在确认后通过“文件夹名前加点号”的方式启用/禁用顶层模组组。当前默认界面使用 pywebview 承载 React/Vite 前端。
 
 ## 功能
 
@@ -20,10 +20,13 @@ Windows 桌面工具，用于扫描 Stardew Valley 游戏根目录下的 `Mods` 
 python main.py
 ```
 
-旧 Tkinter 备用界面：
+前端开发模式：
 
 ```powershell
-python main.py --tk
+cd web
+npm install
+npm run dev
+python ..\main.py --web-dev-url http://127.0.0.1:5173
 ```
 
 只读扫描摘要：
@@ -40,7 +43,7 @@ python -m unittest discover -s tests
 
 ## 打包
 
-构建单文件 exe 需要 PyInstaller：
+构建单文件 exe 需要 PyInstaller、pywebview 和 Node/npm：
 
 ```powershell
 python -m pip install -r requirements-build.txt
