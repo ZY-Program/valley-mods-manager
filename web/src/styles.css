@@ -452,10 +452,36 @@ select:focus {
   line-height: 1.3;
 }
 
+.package-chip-select {
+  cursor: pointer;
+}
+
+.package-chip-select:hover,
+.package-chip-select.selected {
+  border-color: rgba(91, 168, 255, 0.55);
+  background: rgba(54, 129, 204, 0.22);
+  color: #cfe4f8;
+}
+
+.package-chip-select.selected {
+  box-shadow: inset 3px 0 0 #5ba8ff;
+}
+
 .package-detail-line.danger .package-chip {
   border-color: rgba(228, 111, 116, 0.32);
   background: rgba(210, 85, 91, 0.14);
   color: #f0a0a5;
+}
+
+.package-detail-line.danger .package-chip-select:hover,
+.package-detail-line.danger .package-chip-select.selected {
+  border-color: rgba(228, 111, 116, 0.5);
+  background: rgba(210, 85, 91, 0.24);
+  color: #ffd0d2;
+}
+
+.package-detail-line.danger .package-chip-select.selected {
+  box-shadow: inset 3px 0 0 #e46f74;
 }
 
 .package-chip.empty,
@@ -473,20 +499,6 @@ select:focus {
 .package-chip-button:hover {
   border-color: rgba(126, 145, 165, 0.5);
   background: rgba(100, 117, 135, 0.2);
-}
-
-.package-inline-button {
-  border: 0;
-  background: transparent;
-  color: #8f9fb0;
-  padding: 0 2px;
-  font-size: 10px;
-  line-height: 1.3;
-  cursor: pointer;
-}
-
-.package-inline-button:hover {
-  color: #b6c2ce;
 }
 
 .component-row {
@@ -699,7 +711,6 @@ select:focus {
 .graph-node.risk .node-dot {
   stroke: #e2676d;
 }
-
 
 .graph-node.selected .node-dot {
   fill: #27271e;

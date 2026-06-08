@@ -27,6 +27,11 @@ const GRAPH_PANEL_MIN_WIDTH = 420;
 const DETAILS_PANEL_WIDTH = 340;
 const SIDEBAR_RESIZER_WIDTH = 10;
 
+type PackageChipItem = {
+  label: string;
+  uid?: string;
+};
+
 export default function App() {
   const apiRef = useRef<ValleyApi | null>(null);
   const filterTimer = useRef<number | null>(null);
@@ -910,7 +915,14 @@ function PackageRow({
       {selected ? (
         <div className="package-expand">
           {detailGroups.map((group) => (
-            <PackageDetailLine key={group.label} label={group.label} values={group.values} danger={Boolean(group.danger)} />
+            <PackageDetailLine
+              key={group.label}
+              label={group.label}
+              values={group.values}
+              selectedUid={selectedUid}
+              danger={Boolean(group.danger)}
+              onSelectComponent={onSelectComponent}
+            />
           ))}
           <div className="component-list">
             <span className="package-detail-label">包内组件</span>
@@ -938,7 +950,19 @@ function PackageRow({
   );
 }
 
-function PackageDetailLine({ label, values, danger = false }: { label: string; values: string[]; danger?: boolean }) {
+function PackageDetailLine({
+  label,
+  values,
+  selectedUid,
+  danger = false,
+  onSelectComponent
+}: {
+  label: string;
+  values: PackageChipItem[];
+  selectedUid: string | null;
+  danger?: boolean;
+  onSelectComponent: (uid: string) => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const canExpand = values.length > 4;
   const visibleValues = expanded || !canExpand ? values : values.slice(0, 4);
@@ -947,14 +971,38 @@ function PackageDetailLine({ label, values, danger = false }: { label: string; v
     <div className={`package-detail-line ${danger ? 'danger' : ''}`}>
       <span className="package-detail-label">{label}</span>
       <div className="package-chip-row">
-        {visibleValues.length ? visibleValues.map((value) => <span key={value} className="package-chip">{value}</span>) : <span className="package-chip empty">无</span>}
+        {visibleValues.length ? (
+          visibleValues.map((value) => {
+            const uid = value.uid;
+            if (!uid) {
+              return (
+                <span key={value.label} className="package-chip">
+                  {value.label}
+                </span>
+              );
+            }
+
+            return (
+              <button
+                key={`${uid}-${value.label}`}
+                type="button"
+                className={`package-chip package-chip-select ${selectedUid === uid ? 'selected' : ''}`}
+                onClick={() => onSelectComponent(uid)}
+              >
+                {value.label}
+              </button>
+            );
+          })
+        ) : (
+          <span className="package-chip empty">无</span>
+        )}
         {!expanded && hiddenCount > 0 ? (
           <button type="button" className="package-chip package-chip-button more" onClick={() => setExpanded(true)}>
             +{hiddenCount}
           </button>
         ) : null}
         {expanded && canExpand ? (
-          <button type="button" className="package-inline-button" onClick={() => setExpanded(false)}>
+          <button type="button" className="package-chip package-chip-button" onClick={() => setExpanded(false)}>
             收起
           </button>
         ) : null}
@@ -965,10 +1013,10 @@ function PackageDetailLine({ label, values, danger = false }: { label: string; v
 
 function buildPackageExpansion(item: PackageSummary, nodeMap: Map<string, ModNode>) {
   const packageNodeUids = new Set(item.node_uids);
-  const requiredPackages = new Map<string, string>();
-  const optionalPackages = new Map<string, string>();
-  const affectedComponents = new Map<string, string>();
-  const issueItems = new Set<string>();
+  const requiredPackages = new Map<string, PackageChipItem>();
+  const optionalPackages = new Map<string, PackageChipItem>();
+  const affectedComponents = new Map<string, PackageChipItem>();
+  const issueItems = new Map<string, PackageChipItem>();
   const componentNodes = item.node_uids
     .map((uid) => nodeMap.get(uid))
     .filter((node): node is ModNode => Boolean(node));
@@ -980,25 +1028,31 @@ function buildPackageExpansion(item: PackageSummary, nodeMap: Map<string, ModNod
       if (!depNode || depNode.top_dir_key === item.top_key) continue;
 
       const target = dep.required ? requiredPackages : optionalPackages;
-      target.set(depNode.top_dir_key, depNode.top_dir_actual || depNode.name || dep.unique_id);
+      target.set(depNode.top_dir_key, {
+        label: depNode.top_dir_actual || depNode.name || dep.unique_id,
+        uid: dep.unique_id
+      });
     }
 
     for (const dependentUid of node.dependents) {
       if (packageNodeUids.has(dependentUid)) continue;
-      affectedComponents.set(dependentUid, nodeLabel(dependentUid, nodeMap));
+      affectedComponents.set(dependentUid, {
+        label: nodeLabel(dependentUid, nodeMap),
+        uid: dependentUid
+      });
     }
 
-    node.missing_required.forEach((ref) => issueItems.add(`缺失必需：${ref}`));
-    node.disabled_required.forEach((ref) => issueItems.add(`禁用必需：${ref}`));
-    node.missing_optional.forEach((ref) => issueItems.add(`缺失可选：${ref}`));
-    node.disabled_optional.forEach((ref) => issueItems.add(`禁用可选：${ref}`));
+    node.missing_required.forEach((ref) => issueItems.set(`missing-required-${ref}`, { label: `缺失必需：${ref}` }));
+    node.disabled_required.forEach((ref) => issueItems.set(`disabled-required-${ref}`, { label: `禁用必需：${ref}`, uid: ref }));
+    node.missing_optional.forEach((ref) => issueItems.set(`missing-optional-${ref}`, { label: `缺失可选：${ref}` }));
+    node.disabled_optional.forEach((ref) => issueItems.set(`disabled-optional-${ref}`, { label: `禁用可选：${ref}`, uid: ref }));
   }
 
   return {
-    requiredPackages: sortLabels([...requiredPackages.values()]),
-    optionalPackages: sortLabels([...optionalPackages.values()]),
-    affectedComponents: sortLabels([...affectedComponents.values()]),
-    issueItems: sortLabels([...issueItems]),
+    requiredPackages: sortChipItems([...requiredPackages.values()]),
+    optionalPackages: sortChipItems([...optionalPackages.values()]),
+    affectedComponents: sortChipItems([...affectedComponents.values()]),
+    issueItems: sortChipItems([...issueItems.values()]),
     componentNodes
   };
 }
@@ -1098,6 +1152,10 @@ function componentType(node: ModNode) {
 
 function sortLabels(values: string[]) {
   return values.sort((left, right) => left.localeCompare(right, 'zh-Hans-CN', { sensitivity: 'base' }));
+}
+
+function sortChipItems(values: PackageChipItem[]) {
+  return values.sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN', { sensitivity: 'base' }));
 }
 
 type GraphTone = 'green' | 'blue' | 'red' | 'gray';
