@@ -688,15 +688,10 @@ select:focus {
   stroke-linejoin: round;
 }
 
-.graph-node.trunk .node-dot {
+.graph-node.leaf .node-dot {
   stroke: #4f9ee5;
 }
 
-.graph-node.optional .node-dot {
-  stroke: #d69b45;
-}
-
-.graph-node.orphan .node-dot,
 .graph-node.disabled .node-dot {
   stroke: #8995a2;
 }
@@ -705,9 +700,6 @@ select:focus {
   stroke: #e2676d;
 }
 
-.graph-node.virtual .node-dot {
-  stroke: #e0b968;
-}
 
 .graph-node.selected .node-dot {
   fill: #27271e;

@@ -584,14 +584,17 @@ function GraphView({
       }}
     >
       <defs>
-        <marker id="arrow-main" markerWidth="8" markerHeight="6" refX="8" refY="3" viewBox="0 0 8 6" markerUnits="userSpaceOnUse" orient="auto">
+        <marker id="arrow-blue" markerWidth="8" markerHeight="6" refX="8" refY="3" viewBox="0 0 8 6" markerUnits="userSpaceOnUse" orient="auto">
           <path d="M0,0 L8,3 L0,6 Z" fill="#4f9ee5" />
         </marker>
-        <marker id="arrow-branch" markerWidth="8" markerHeight="6" refX="8" refY="3" viewBox="0 0 8 6" markerUnits="userSpaceOnUse" orient="auto">
+        <marker id="arrow-green" markerWidth="8" markerHeight="6" refX="8" refY="3" viewBox="0 0 8 6" markerUnits="userSpaceOnUse" orient="auto">
           <path d="M0,0 L8,3 L0,6 Z" fill="#53bd89" />
         </marker>
-        <marker id="arrow-muted" markerWidth="8" markerHeight="6" refX="8" refY="3" viewBox="0 0 8 6" markerUnits="userSpaceOnUse" orient="auto">
-          <path d="M0,0 L8,3 L0,6 Z" fill="#7d8895" />
+        <marker id="arrow-red" markerWidth="8" markerHeight="6" refX="8" refY="3" viewBox="0 0 8 6" markerUnits="userSpaceOnUse" orient="auto">
+          <path d="M0,0 L8,3 L0,6 Z" fill="#e2676d" />
+        </marker>
+        <marker id="arrow-gray" markerWidth="8" markerHeight="6" refX="8" refY="3" viewBox="0 0 8 6" markerUnits="userSpaceOnUse" orient="auto">
+          <path d="M0,0 L8,3 L0,6 Z" fill="#8995a2" />
         </marker>
       </defs>
       <g
@@ -608,6 +611,7 @@ function GraphView({
             key={`${edge.source_uid}-${edge.target_uid}-${index}`}
             edge={edge}
             rectMap={rectMap}
+            nodeMap={nodeMap}
             emphasized={Boolean(selectedUid) && relatedUids.has(edge.source_uid) && relatedUids.has(edge.target_uid)}
             dimmed={Boolean(selectedUid) && !(relatedUids.has(edge.source_uid) && relatedUids.has(edge.target_uid))}
           />
@@ -641,24 +645,27 @@ function GraphView({
 function GraphEdge({
   edge,
   rectMap,
+  nodeMap,
   emphasized,
   dimmed
 }: {
   edge: RouteEdge;
   rectMap: Map<string, GraphRect>;
+  nodeMap: Map<string, ModNode>;
   emphasized: boolean;
   dimmed: boolean;
 }) {
-  const source = rectMap.get(edge.source_uid);
-  const target = rectMap.get(edge.target_uid);
-  if (!source || !target) return null;
-  const direction = target.center_x >= source.center_x ? 1 : -1;
-  const startX = source.center_x + direction * EDGE_NODE_CLEARANCE;
-  const startY = source.center_y;
-  const endX = target.center_x - direction * EDGE_NODE_CLEARANCE;
-  const endY = target.center_y;
-  const color = edgeColor(edge.kind);
-  const marker = edge.kind === 'main' ? 'url(#arrow-main)' : edge.kind === 'branch' ? 'url(#arrow-branch)' : 'url(#arrow-muted)';
+  const sourceRect = rectMap.get(edge.source_uid);
+  const targetRect = rectMap.get(edge.target_uid);
+  if (!sourceRect || !targetRect) return null;
+  const direction = targetRect.center_x >= sourceRect.center_x ? 1 : -1;
+  const startX = sourceRect.center_x + direction * EDGE_NODE_CLEARANCE;
+  const startY = sourceRect.center_y;
+  const endX = targetRect.center_x - direction * EDGE_NODE_CLEARANCE;
+  const endY = targetRect.center_y;
+  const tone = edgeTone(edge, nodeMap);
+  const color = edgeColor(tone);
+  const marker = `url(#arrow-${tone})`;
   const opacity = dimmed ? 0.14 : emphasized ? 0.9 : 0.62;
   const strokeWidth = emphasized ? 2.6 : 1.45;
   const handle = Math.max(48, Math.abs(endX - startX) * 0.52);
@@ -697,7 +704,8 @@ function GraphNode({
 }) {
   const risk = Boolean(node?.missing_required.length || node?.disabled_required.length);
   const disabled = node ? !node.enabled : false;
-  const classes = ['graph-node', role, selected ? 'selected' : '', risk ? 'risk' : '', disabled ? 'disabled' : '', virtual ? 'virtual' : '']
+  const leaf = Boolean(node && node.dependents.length === 0);
+  const classes = ['graph-node', role, leaf ? 'leaf' : '', selected ? 'selected' : '', risk ? 'risk' : '', disabled ? 'disabled' : '', virtual ? 'virtual' : '']
     .filter(Boolean)
     .join(' ');
   return (
@@ -1092,11 +1100,26 @@ function sortLabels(values: string[]) {
   return values.sort((left, right) => left.localeCompare(right, 'zh-Hans-CN', { sensitivity: 'base' }));
 }
 
-function edgeColor(kind: string) {
-  if (kind === 'main') return '#4f9ee5';
-  if (kind === 'branch') return '#53bd89';
-  if (kind === 'optional') return '#d69b45';
-  return '#7d8895';
+type GraphTone = 'green' | 'blue' | 'red' | 'gray';
+
+function edgeTone(edge: RouteEdge, nodeMap: Map<string, ModNode>): GraphTone {
+  const sourceNode = nodeMap.get(edge.source_uid);
+  const targetNode = nodeMap.get(edge.target_uid);
+  if (sourceNode?.enabled === false || targetNode?.enabled === false) return 'gray';
+  if (targetNode && isRequiredRiskNode(targetNode)) return 'red';
+  if (targetNode && targetNode.dependents.length === 0) return 'blue';
+  return 'green';
+}
+
+function edgeColor(tone: GraphTone) {
+  if (tone === 'blue') return '#4f9ee5';
+  if (tone === 'red') return '#e2676d';
+  if (tone === 'gray') return '#8995a2';
+  return '#53bd89';
+}
+
+function isRequiredRiskNode(node: ModNode) {
+  return Boolean(node.missing_required.length || node.disabled_required.length);
 }
 
 function badgeClass(badge: string) {
