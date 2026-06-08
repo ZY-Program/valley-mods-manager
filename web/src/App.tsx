@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  ChevronDown,
   CheckCircle2,
   FolderOpen,
   Loader2,
@@ -15,7 +14,9 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { resolveApi } from './api';
+import { PackageRow } from './components/PackageList';
 import { centerPanForRect } from './graphViewport';
+import { componentType, nodeLabel } from './packageExpansion';
 import type { ActionPlan, ApiResponse, AppState, GraphRect, ModNode, PackageSummary, RouteEdge, ValleyApi } from './types';
 
 const VIRTUAL_SMAPI_UID = '__virtual_smapi_route_start__';
@@ -26,11 +27,6 @@ const MAX_SIDEBAR_WIDTH = 560;
 const GRAPH_PANEL_MIN_WIDTH = 420;
 const DETAILS_PANEL_WIDTH = 340;
 const SIDEBAR_RESIZER_WIDTH = 10;
-
-type PackageChipItem = {
-  label: string;
-  uid?: string;
-};
 
 export default function App() {
   const apiRef = useRef<ValleyApi | null>(null);
@@ -870,198 +866,6 @@ function PlanDialog({ plan, onClose, onApply, busy }: { plan: ActionPlan; onClos
   );
 }
 
-function PackageRow({
-  item,
-  nodeMap,
-  selected,
-  selectedUid,
-  onSelectPackage,
-  onSelectComponent
-}: {
-  item: PackageSummary;
-  nodeMap: Map<string, ModNode>;
-  selected: boolean;
-  selectedUid: string | null;
-  onSelectPackage: () => void;
-  onSelectComponent: (uid: string) => void;
-}) {
-  const statusLabel = item.enabled ? '启用' : '禁用';
-  const routeBadgeClass = badgeClass(item.route_badge);
-  const componentCount = item.node_uids.length;
-  const details = buildPackageExpansion(item, nodeMap);
-  const detailGroups = [
-    { label: '必需依赖包', values: details.requiredPackages },
-    { label: '可选依赖包', values: details.optionalPackages },
-    { label: '受影响组件', values: details.affectedComponents },
-    { label: '问题项', values: details.issueItems, danger: true }
-  ].filter((group) => group.values.length > 0);
-
-  return (
-    <div className={`package-item ${selected ? 'selected' : ''}`}>
-      <button className={`package-row ${selected ? 'selected' : ''} ${item.risk_count ? 'risk' : ''} ${!item.enabled ? 'disabled' : ''}`} onClick={onSelectPackage}>
-        <span className="package-status-mark" aria-hidden="true" />
-        <div className="package-main">
-          <span className="package-name">{item.label}</span>
-          <div className="package-meta-row">
-            <div className="badge-row">
-              <span className={`badge ${routeBadgeClass}`}>{item.route_badge}</span>
-            </div>
-            <span className={`package-state ${item.enabled ? 'enabled' : 'disabled'}`}>{statusLabel}</span>
-            <span className={`package-count ${item.risk_count ? 'risk' : ''}`} title={`${componentCount} 个组件`}>{componentCount}</span>
-            <ChevronDown className="package-chevron" size={14} aria-hidden="true" />
-          </div>
-        </div>
-      </button>
-      {selected ? (
-        <div className="package-expand">
-          {detailGroups.map((group) => (
-            <PackageDetailLine
-              key={group.label}
-              label={group.label}
-              values={group.values}
-              selectedUid={selectedUid}
-              danger={Boolean(group.danger)}
-              onSelectComponent={onSelectComponent}
-            />
-          ))}
-          <div className="component-list">
-            <span className="package-detail-label">包内组件</span>
-            {details.componentNodes.length ? (
-              details.componentNodes.map((node) => (
-                <button
-                  key={node.unique_id}
-                  className={`component-row ${selectedUid === node.unique_id ? 'selected' : ''} ${!node.enabled ? 'disabled' : ''}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onSelectComponent(node.unique_id);
-                  }}
-                >
-                  <span className="component-name">{node.name}</span>
-                  <span className="component-meta">{componentType(node)}</span>
-                </button>
-              ))
-            ) : (
-              <span className="component-empty">无</span>
-            )}
-          </div>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function PackageDetailLine({
-  label,
-  values,
-  selectedUid,
-  danger = false,
-  onSelectComponent
-}: {
-  label: string;
-  values: PackageChipItem[];
-  selectedUid: string | null;
-  danger?: boolean;
-  onSelectComponent: (uid: string) => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const canExpand = values.length > 4;
-  const visibleValues = expanded || !canExpand ? values : values.slice(0, 4);
-  const hiddenCount = values.length - visibleValues.length;
-  return (
-    <div className={`package-detail-line ${danger ? 'danger' : ''}`}>
-      <span className="package-detail-label">{label}</span>
-      <div className="package-chip-row">
-        {visibleValues.length ? (
-          visibleValues.map((value) => {
-            const uid = value.uid;
-            if (!uid) {
-              return (
-                <span key={value.label} className="package-chip">
-                  {value.label}
-                </span>
-              );
-            }
-
-            return (
-              <button
-                key={`${uid}-${value.label}`}
-                type="button"
-                className={`package-chip package-chip-select ${selectedUid === uid ? 'selected' : ''}`}
-                onClick={() => onSelectComponent(uid)}
-              >
-                {value.label}
-              </button>
-            );
-          })
-        ) : (
-          <span className="package-chip empty">无</span>
-        )}
-        {!expanded && hiddenCount > 0 ? (
-          <button type="button" className="package-chip package-chip-button more" onClick={() => setExpanded(true)}>
-            +{hiddenCount}
-          </button>
-        ) : null}
-        {expanded && canExpand ? (
-          <button type="button" className="package-chip package-chip-button" onClick={() => setExpanded(false)}>
-            收起
-          </button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function buildPackageExpansion(item: PackageSummary, nodeMap: Map<string, ModNode>) {
-  const packageNodeUids = new Set(item.node_uids);
-  const requiredPackages = new Map<string, PackageChipItem>();
-  const optionalPackages = new Map<string, PackageChipItem>();
-  const affectedComponents = new Map<string, PackageChipItem>();
-  const issueItems = new Map<string, PackageChipItem>();
-  const componentNodes = item.node_uids
-    .map((uid) => nodeMap.get(uid))
-    .filter((node): node is ModNode => Boolean(node));
-
-  for (const node of componentNodes) {
-    for (const dep of node.dependencies) {
-      if (packageNodeUids.has(dep.unique_id)) continue;
-      const depNode = nodeMap.get(dep.unique_id);
-      if (!depNode || depNode.top_dir_key === item.top_key) continue;
-
-      const target = dep.required ? requiredPackages : optionalPackages;
-      target.set(depNode.top_dir_key, {
-        label: depNode.top_dir_actual || depNode.name || dep.unique_id,
-        uid: dep.unique_id
-      });
-    }
-
-    for (const dependentUid of node.dependents) {
-      if (packageNodeUids.has(dependentUid)) continue;
-      affectedComponents.set(dependentUid, {
-        label: nodeLabel(dependentUid, nodeMap),
-        uid: dependentUid
-      });
-    }
-
-    node.missing_required.forEach((ref) => issueItems.set(`missing-required-${ref}`, { label: `缺失必需：${ref}` }));
-    node.disabled_required.forEach((ref) => issueItems.set(`disabled-required-${ref}`, { label: `禁用必需：${ref}`, uid: ref }));
-    node.missing_optional.forEach((ref) => issueItems.set(`missing-optional-${ref}`, { label: `缺失可选：${ref}` }));
-    node.disabled_optional.forEach((ref) => issueItems.set(`disabled-optional-${ref}`, { label: `禁用可选：${ref}`, uid: ref }));
-  }
-
-  return {
-    requiredPackages: sortChipItems([...requiredPackages.values()]),
-    optionalPackages: sortChipItems([...optionalPackages.values()]),
-    affectedComponents: sortChipItems([...affectedComponents.values()]),
-    issueItems: sortChipItems([...issueItems.values()]),
-    componentNodes
-  };
-}
-
-function nodeLabel(uid: string, nodeMap: Map<string, ModNode>) {
-  const node = nodeMap.get(uid);
-  return node?.name || uid;
-}
-
 function IconButton({ children, title, onClick, disabled = false }: { children: React.ReactNode; title: string; onClick: () => void; disabled?: boolean }) {
   return (
     <button className="icon-button" title={title} aria-label={title} onClick={onClick} disabled={disabled}>
@@ -1143,21 +947,6 @@ function buildRelatedSet(selectedUid: string | null, nodeMap: Map<string, ModNod
   return related;
 }
 
-function componentType(node: ModNode) {
-  if (node.has_dll && node.is_content_pack) return '混合包';
-  if (node.has_dll) return 'DLL';
-  if (node.is_content_pack) return '内容包';
-  return '普通内容';
-}
-
-function sortLabels(values: string[]) {
-  return values.sort((left, right) => left.localeCompare(right, 'zh-Hans-CN', { sensitivity: 'base' }));
-}
-
-function sortChipItems(values: PackageChipItem[]) {
-  return values.sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN', { sensitivity: 'base' }));
-}
-
 type GraphTone = 'green' | 'blue' | 'red' | 'gray';
 
 function edgeTone(edge: RouteEdge, nodeMap: Map<string, ModNode>): GraphTone {
@@ -1178,12 +967,4 @@ function edgeColor(tone: GraphTone) {
 
 function isRequiredRiskNode(node: ModNode) {
   return Boolean(node.missing_required.length || node.disabled_required.length);
-}
-
-function badgeClass(badge: string) {
-  if (badge.includes('风险')) return 'red';
-  if (badge.includes('禁用')) return 'gray';
-  if (badge.includes('DLL') || badge.includes('主干')) return 'blue';
-  if (badge.includes('内容')) return 'green';
-  return 'amber';
 }
