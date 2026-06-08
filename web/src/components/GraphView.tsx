@@ -1,0 +1,267 @@
+import { useEffect, useRef, useState, type MutableRefObject, type PointerEvent, type WheelEvent } from 'react';
+import { centerPanForRect } from '../graphViewport';
+import { EDGE_NODE_CLEARANCE, edgeColor, edgeTone } from '../graphPresentation';
+import type { AppState, GraphRect, ModNode, RouteEdge } from '../types';
+
+export function GraphView({
+  state,
+  nodeMap,
+  rectMap,
+  selectedUid,
+  selectionRequest,
+  relatedUids,
+  zoom,
+  pan,
+  dragRef,
+  setZoom,
+  setPan,
+  selectUid,
+  clearSelection
+}: {
+  state: AppState | null;
+  nodeMap: Map<string, ModNode>;
+  rectMap: Map<string, GraphRect>;
+  selectedUid: string | null;
+  selectionRequest: number;
+  relatedUids: Set<string>;
+  zoom: number;
+  pan: { x: number; y: number };
+  dragRef: MutableRefObject<{ x: number; y: number } | null>;
+  setZoom: (zoom: number) => void;
+  setPan: (pan: { x: number; y: number }) => void;
+  selectUid: (uid: string) => void;
+  clearSelection: () => void;
+}) {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const latestZoom = useRef(zoom);
+  const pointerRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const [smoothPan, setSmoothPan] = useState(false);
+  const layout = state?.layout;
+  const route = layout?.route;
+  const matchSet = new Set(route?.match_uids ?? []);
+  const matchActive = Boolean((state?.search ?? '').trim() || (state?.status_filter ?? '全部') !== '全部');
+  const virtualUids = new Set(route?.virtual_uids ?? []);
+
+  useEffect(() => {
+    latestZoom.current = zoom;
+  }, [zoom]);
+
+  useEffect(() => {
+    if (!selectedUid) return;
+    const selectedRect = rectMap.get(selectedUid);
+    const svg = svgRef.current;
+    if (!selectedRect || !svg) return;
+
+    const viewport = svg.getBoundingClientRect();
+    if (viewport.width <= 0 || viewport.height <= 0) return;
+
+    setSmoothPan(true);
+    setPan(centerPanForRect(selectedRect, viewport, latestZoom.current));
+  }, [selectedUid, selectionRequest, rectMap, setPan]);
+
+  if (!layout || !route) {
+    return <div className="graph-empty">尚未扫描游戏目录。</div>;
+  }
+
+  function onPointerMove(event: PointerEvent<SVGSVGElement>) {
+    if (!dragRef.current) return;
+    const dx = event.clientX - dragRef.current.x;
+    const dy = event.clientY - dragRef.current.y;
+    if (pointerRef.current && (Math.abs(event.clientX - pointerRef.current.x) > 4 || Math.abs(event.clientY - pointerRef.current.y) > 4)) {
+      pointerRef.current.moved = true;
+    }
+    dragRef.current = { x: event.clientX, y: event.clientY };
+    setPan({ x: pan.x + dx, y: pan.y + dy });
+  }
+
+  function onWheel(event: WheelEvent<SVGSVGElement>) {
+    event.preventDefault();
+    setSmoothPan(false);
+    const rect = event.currentTarget.getBoundingClientRect();
+    const screenX = event.clientX - rect.left;
+    const screenY = event.clientY - rect.top;
+    const factor = event.deltaY < 0 ? 1.14 : 1 / 1.14;
+    const nextZoom = Math.min(2.4, Math.max(0.45, zoom * factor));
+    if (nextZoom === zoom) return;
+
+    const worldX = (screenX - pan.x) / zoom;
+    const worldY = (screenY - pan.y) / zoom;
+    setZoom(nextZoom);
+    setPan({
+      x: screenX - worldX * nextZoom,
+      y: screenY - worldY * nextZoom
+    });
+  }
+
+  function nodeOpacity(uid: string) {
+    if (uid === selectedUid) return 1;
+    const isVirtual = virtualUids.has(uid);
+    const matched = isVirtual || !matchActive || matchSet.has(uid);
+    const related = !selectedUid || relatedUids.has(uid);
+    return matched && related ? 1 : matched ? 0.46 : 0.18;
+  }
+
+  return (
+    <svg
+      ref={svgRef}
+      className="graph-svg"
+      role="img"
+      onWheel={onWheel}
+      onPointerDown={(event) => {
+        if ((event.target as Element).closest('[data-node]')) return;
+        setSmoothPan(false);
+        dragRef.current = { x: event.clientX, y: event.clientY };
+        pointerRef.current = { x: event.clientX, y: event.clientY, moved: false };
+        (event.currentTarget as SVGSVGElement).setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={onPointerMove}
+      onPointerUp={() => {
+        dragRef.current = null;
+      }}
+      onClick={(event) => {
+        if ((event.target as Element).closest('[data-node]')) return;
+        if (!pointerRef.current?.moved) {
+          clearSelection();
+        }
+        pointerRef.current = null;
+      }}
+    >
+      <defs>
+        <marker id="arrow-blue" markerWidth="8" markerHeight="6" refX="8" refY="3" viewBox="0 0 8 6" markerUnits="userSpaceOnUse" orient="auto">
+          <path d="M0,0 L8,3 L0,6 Z" fill="#4f9ee5" />
+        </marker>
+        <marker id="arrow-green" markerWidth="8" markerHeight="6" refX="8" refY="3" viewBox="0 0 8 6" markerUnits="userSpaceOnUse" orient="auto">
+          <path d="M0,0 L8,3 L0,6 Z" fill="#53bd89" />
+        </marker>
+        <marker id="arrow-red" markerWidth="8" markerHeight="6" refX="8" refY="3" viewBox="0 0 8 6" markerUnits="userSpaceOnUse" orient="auto">
+          <path d="M0,0 L8,3 L0,6 Z" fill="#e2676d" />
+        </marker>
+        <marker id="arrow-gray" markerWidth="8" markerHeight="6" refX="8" refY="3" viewBox="0 0 8 6" markerUnits="userSpaceOnUse" orient="auto">
+          <path d="M0,0 L8,3 L0,6 Z" fill="#8995a2" />
+        </marker>
+      </defs>
+      <g
+        className={smoothPan ? 'graph-content smooth-pan' : 'graph-content'}
+        style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+      >
+        <g className="grid-layer">
+          {Array.from({ length: 12 }).map((_, index) => (
+            <line key={index} x1={index * 180} y1={0} x2={index * 180} y2={Math.max(layout.height, 720)} />
+          ))}
+        </g>
+        {route.edges.map((edge, index) => (
+          <GraphEdge
+            key={`${edge.source_uid}-${edge.target_uid}-${index}`}
+            edge={edge}
+            rectMap={rectMap}
+            nodeMap={nodeMap}
+            emphasized={Boolean(selectedUid) && relatedUids.has(edge.source_uid) && relatedUids.has(edge.target_uid)}
+            dimmed={Boolean(selectedUid) && !(relatedUids.has(edge.source_uid) && relatedUids.has(edge.target_uid))}
+          />
+        ))}
+        {layout.rects
+          .slice()
+          .sort((left, right) => left.x - right.x || left.y - right.y)
+          .map((rect) => {
+            const node = nodeMap.get(rect.uid);
+            const isVirtual = virtualUids.has(rect.uid);
+            if (!node && !isVirtual) return null;
+            return (
+              <GraphNode
+                key={rect.uid}
+                rect={rect}
+                node={node}
+                label={route.labels[rect.uid] ?? rect.uid}
+                role={route.roles[rect.uid] ?? 'virtual'}
+                selected={selectedUid === rect.uid}
+                opacity={nodeOpacity(rect.uid)}
+                virtual={isVirtual}
+                onSelect={() => selectUid(rect.uid)}
+              />
+            );
+          })}
+      </g>
+    </svg>
+  );
+}
+
+function GraphEdge({
+  edge,
+  rectMap,
+  nodeMap,
+  emphasized,
+  dimmed
+}: {
+  edge: RouteEdge;
+  rectMap: Map<string, GraphRect>;
+  nodeMap: Map<string, ModNode>;
+  emphasized: boolean;
+  dimmed: boolean;
+}) {
+  const sourceRect = rectMap.get(edge.source_uid);
+  const targetRect = rectMap.get(edge.target_uid);
+  if (!sourceRect || !targetRect) return null;
+  const direction = targetRect.center_x >= sourceRect.center_x ? 1 : -1;
+  const startX = sourceRect.center_x + direction * EDGE_NODE_CLEARANCE;
+  const startY = sourceRect.center_y;
+  const endX = targetRect.center_x - direction * EDGE_NODE_CLEARANCE;
+  const endY = targetRect.center_y;
+  const tone = edgeTone(edge, nodeMap);
+  const color = edgeColor(tone);
+  const marker = `url(#arrow-${tone})`;
+  const opacity = dimmed ? 0.14 : emphasized ? 0.9 : 0.62;
+  const strokeWidth = emphasized ? 2.6 : 1.45;
+  const handle = Math.max(48, Math.abs(endX - startX) * 0.52);
+  const path = `M ${startX} ${startY} C ${startX + direction * handle} ${startY}, ${endX - direction * handle} ${endY}, ${endX} ${endY}`;
+  return (
+    <path
+      className="graph-edge"
+      d={path}
+      stroke={color}
+      strokeWidth={strokeWidth}
+      opacity={opacity}
+      markerEnd={marker}
+      strokeDasharray={edge.kind === 'optional' ? '6 6' : undefined}
+    />
+  );
+}
+
+function GraphNode({
+  rect,
+  node,
+  label,
+  role,
+  selected,
+  opacity,
+  virtual,
+  onSelect
+}: {
+  rect: GraphRect;
+  node?: ModNode;
+  label: string;
+  role: string;
+  selected: boolean;
+  opacity: number;
+  virtual: boolean;
+  onSelect: () => void;
+}) {
+  const risk = Boolean(node?.missing_required.length || node?.disabled_required.length);
+  const disabled = node ? !node.enabled : false;
+  const leaf = Boolean(node && node.dependents.length === 0);
+  const classes = ['graph-node', role, leaf ? 'leaf' : '', selected ? 'selected' : '', risk ? 'risk' : '', disabled ? 'disabled' : '', virtual ? 'virtual' : '']
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <g className={classes} opacity={opacity} data-node="true" onClick={(event) => {
+      event.stopPropagation();
+      onSelect();
+    }}>
+      {selected ? <circle className="selection-ring" cx={rect.center_x} cy={rect.center_y} r={25} /> : null}
+      <circle className="node-dot" cx={rect.center_x} cy={rect.center_y} r={17} />
+      <text x={rect.center_x + 28} y={rect.center_y + 5}>
+        {label}
+      </text>
+      {risk ? <text className="risk-mark" x={rect.center_x - 4} y={rect.center_y + 5}>!</text> : null}
+    </g>
+  );
+}
