@@ -13,18 +13,25 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { resolveApi } from './api';
 import { centerPanForRect } from './graphViewport';
 import type { ActionPlan, ApiResponse, AppState, GraphRect, ModNode, PackageSummary, RouteEdge, ValleyApi } from './types';
 
 const VIRTUAL_SMAPI_UID = '__virtual_smapi_route_start__';
 const EDGE_NODE_CLEARANCE = 28;
+const DEFAULT_SIDEBAR_WIDTH = 350;
+const MIN_SIDEBAR_WIDTH = 320;
+const MAX_SIDEBAR_WIDTH = 560;
+const GRAPH_PANEL_MIN_WIDTH = 420;
+const DETAILS_PANEL_WIDTH = 340;
+const SIDEBAR_RESIZER_WIDTH = 10;
 
 export default function App() {
   const apiRef = useRef<ValleyApi | null>(null);
   const filterTimer = useRef<number | null>(null);
   const dragRef = useRef<{ x: number; y: number } | null>(null);
+  const sidebarResizeRef = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
   const [state, setState] = useState<AppState | null>(null);
   const [pathInput, setPathInput] = useState('');
   const [search, setSearch] = useState('');
@@ -39,6 +46,8 @@ export default function App() {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 24, y: 26 });
   const [selectionRequest, setSelectionRequest] = useState(0);
+  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
+  const [sidebarResizing, setSidebarResizing] = useState(false);
 
   useEffect(() => {
     void run(async () => {
@@ -70,6 +79,32 @@ export default function App() {
       setSelectedProfile(state.profiles[0].name);
     }
   }, [state?.profiles, selectedProfile]);
+
+  useEffect(() => {
+    const syncSidebarWidth = () => {
+      setSidebarWidth((current) => clampSidebarWidth(current));
+    };
+
+    syncSidebarWidth();
+    window.addEventListener('resize', syncSidebarWidth);
+    return () => {
+      window.removeEventListener('resize', syncSidebarWidth);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!sidebarResizing) return;
+
+    const previousCursor = document.body.style.cursor;
+    const previousUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    return () => {
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousUserSelect;
+    };
+  }, [sidebarResizing]);
 
   const nodeMap = useMemo(() => new Map((state?.nodes ?? []).map((node) => [node.unique_id, node])), [state]);
   const rectMap = useMemo(() => new Map((state?.layout?.rects ?? []).map((rect) => [rect.uid, rect])), [state]);
@@ -108,6 +143,41 @@ export default function App() {
 
   function clearNodeSelection() {
     setSelection((current) => ({ ...current, uid: null }));
+  }
+
+  function clampSidebarWidth(width: number) {
+    const viewportLimitedMax = window.innerWidth - DETAILS_PANEL_WIDTH - GRAPH_PANEL_MIN_WIDTH - SIDEBAR_RESIZER_WIDTH;
+    const maxWidth = Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, viewportLimitedMax));
+    return Math.min(maxWidth, Math.max(MIN_SIDEBAR_WIDTH, width));
+  }
+
+  function startSidebarResize(event: React.PointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    sidebarResizeRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: sidebarWidth
+    };
+    setSidebarResizing(true);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function updateSidebarResize(event: React.PointerEvent<HTMLDivElement>) {
+    const current = sidebarResizeRef.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    setSidebarWidth(clampSidebarWidth(current.startWidth + event.clientX - current.startX));
+  }
+
+  function stopSidebarResize(event?: React.PointerEvent<HTMLDivElement>) {
+    if (event && sidebarResizeRef.current && sidebarResizeRef.current.pointerId !== event.pointerId) {
+      return;
+    }
+    sidebarResizeRef.current = null;
+    setSidebarResizing(false);
+  }
+
+  function resetSidebarWidth() {
+    setSidebarWidth(clampSidebarWidth(DEFAULT_SIDEBAR_WIDTH));
   }
 
   async function run(task: () => Promise<void>, showBusy = true) {
@@ -247,8 +317,8 @@ export default function App() {
     setPan({ x: 24, y: 26 });
   }
 
-  const summary = state?.summary;
   const hasScan = Boolean(state?.nodes.length);
+  const workspaceStyle = { '--sidebar-width': `${sidebarWidth}px` } as CSSProperties;
 
   return (
     <div className="app-shell">
@@ -269,7 +339,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="workspace">
+      <main className="workspace" style={workspaceStyle}>
         <aside className="sidebar">
           <section className="filter-strip">
             <div className="search-box">
@@ -283,12 +353,6 @@ export default function App() {
                 </option>
               ))}
             </select>
-          </section>
-
-          <section className="summary-strip">
-            <Metric label="组件" value={summary?.manifest_count ?? 0} />
-            <Metric label="顶层组" value={summary?.top_dir_count ?? 0} />
-            <Metric label="风险" value={(summary?.missing_required_count ?? 0) + (summary?.disabled_required_count ?? 0)} danger />
           </section>
 
           <div className="package-list">
@@ -309,6 +373,22 @@ export default function App() {
             )}
           </div>
         </aside>
+
+        <div
+          className={`sidebar-resizer ${sidebarResizing ? 'dragging' : ''}`}
+          role="separator"
+          aria-label="调整左侧模组包列表宽度"
+          aria-orientation="vertical"
+          aria-valuemin={MIN_SIDEBAR_WIDTH}
+          aria-valuemax={MAX_SIDEBAR_WIDTH}
+          aria-valuenow={sidebarWidth}
+          onPointerDown={startSidebarResize}
+          onPointerMove={updateSidebarResize}
+          onPointerUp={stopSidebarResize}
+          onPointerCancel={stopSidebarResize}
+          onLostPointerCapture={() => stopSidebarResize()}
+          onDoubleClick={resetSidebarWidth}
+        />
 
         <section className="graph-panel">
           <div className="graph-toolbar">
@@ -794,24 +874,14 @@ function PackageRow({
 }) {
   const statusLabel = item.enabled ? '启用' : '禁用';
   const routeBadgeClass = badgeClass(item.route_badge);
-  const visibleBadges = item.type_badges.slice(0, 2);
-  const extraBadgeCount = Math.max(0, item.type_badges.length - visibleBadges.length);
-  const upstream = item.upstream_uids.map((uid) => nodeLabel(uid, nodeMap));
-  const downstream = item.downstream_uids.map((uid) => nodeLabel(uid, nodeMap));
-  const issueRefs = [
-    ...item.required_issue_refs.map((ref) => `必需：${ref}`),
-    ...item.optional_issue_refs.map((ref) => `可选：${ref}`)
-  ];
-  const components = item.node_uids.map((uid) => nodeLabel(uid, nodeMap));
-  const componentNodes = item.node_uids
-    .map((uid) => nodeMap.get(uid))
-    .filter((node): node is ModNode => Boolean(node));
-  const firstDetail = upstream.length ? { label: '上游依赖', values: upstream } : { label: '包内组件', values: components };
-  const secondDetail = issueRefs.length
-    ? { label: '问题依赖', values: issueRefs }
-    : downstream.length
-      ? { label: '下游依赖', values: downstream }
-      : null;
+  const componentCount = item.node_uids.length;
+  const details = buildPackageExpansion(item, nodeMap);
+  const detailGroups = [
+    { label: '必需依赖包', values: details.requiredPackages },
+    { label: '可选依赖包', values: details.optionalPackages },
+    { label: '受影响组件', values: details.affectedComponents },
+    { label: '问题项', values: details.issueItems, danger: true }
+  ].filter((group) => group.values.length > 0);
 
   return (
     <div className={`package-item ${selected ? 'selected' : ''}`}>
@@ -819,39 +889,40 @@ function PackageRow({
         <span className="package-status-mark" aria-hidden="true" />
         <div className="package-main">
           <span className="package-name">{item.label}</span>
-          <div className="badge-row">
-            <span className={`badge ${routeBadgeClass}`}>{item.route_badge}</span>
-            {visibleBadges.map((badge) => (
-              <span key={badge} className={`badge ${badgeClass(badge)}`}>
-                {badge}
-              </span>
-            ))}
-            {extraBadgeCount ? <span className="badge gray">+{extraBadgeCount}</span> : null}
+          <div className="package-meta-row">
+            <div className="badge-row">
+              <span className={`badge ${routeBadgeClass}`}>{item.route_badge}</span>
+            </div>
+            <span className={`package-state ${item.enabled ? 'enabled' : 'disabled'}`}>{statusLabel}</span>
+            <span className={`package-count ${item.risk_count ? 'risk' : ''}`} title={`${componentCount} 个组件`}>{componentCount}</span>
+            <ChevronDown className="package-chevron" size={14} aria-hidden="true" />
           </div>
         </div>
-        <span className={`package-state ${item.enabled ? 'enabled' : 'disabled'}`}>{statusLabel}</span>
-        <span className={`package-count ${item.risk_count ? 'risk' : ''}`}>{item.risk_count ? item.risk_count : item.node_uids.length}</span>
-        <ChevronDown className="package-chevron" size={14} aria-hidden="true" />
       </button>
       {selected ? (
         <div className="package-expand">
-          <PackageDetailLine label={firstDetail.label} values={firstDetail.values} />
-          {secondDetail ? <PackageDetailLine label={secondDetail.label} values={secondDetail.values} danger={Boolean(issueRefs.length)} /> : null}
+          {detailGroups.map((group) => (
+            <PackageDetailLine key={group.label} label={group.label} values={group.values} danger={Boolean(group.danger)} />
+          ))}
           <div className="component-list">
             <span className="package-detail-label">包内组件</span>
-            {componentNodes.map((node) => (
-              <button
-                key={node.unique_id}
-                className={`component-row ${selectedUid === node.unique_id ? 'selected' : ''} ${!node.enabled ? 'disabled' : ''}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onSelectComponent(node.unique_id);
-                }}
-              >
-                <span className="component-name">{node.name}</span>
-                <span className="component-meta">{componentType(node)}</span>
-              </button>
-            ))}
+            {details.componentNodes.length ? (
+              details.componentNodes.map((node) => (
+                <button
+                  key={node.unique_id}
+                  className={`component-row ${selectedUid === node.unique_id ? 'selected' : ''} ${!node.enabled ? 'disabled' : ''}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onSelectComponent(node.unique_id);
+                  }}
+                >
+                  <span className="component-name">{node.name}</span>
+                  <span className="component-meta">{componentType(node)}</span>
+                </button>
+              ))
+            ) : (
+              <span className="component-empty">无</span>
+            )}
           </div>
         </div>
       ) : null}
@@ -860,17 +931,68 @@ function PackageRow({
 }
 
 function PackageDetailLine({ label, values, danger = false }: { label: string; values: string[]; danger?: boolean }) {
-  const visible = values.slice(0, 4);
-  const hiddenCount = Math.max(0, values.length - visible.length);
+  const [expanded, setExpanded] = useState(false);
+  const canExpand = values.length > 4;
+  const visibleValues = expanded || !canExpand ? values : values.slice(0, 4);
+  const hiddenCount = values.length - visibleValues.length;
   return (
     <div className={`package-detail-line ${danger ? 'danger' : ''}`}>
       <span className="package-detail-label">{label}</span>
       <div className="package-chip-row">
-        {visible.length ? visible.map((value) => <span key={value} className="package-chip">{value}</span>) : <span className="package-chip empty">无</span>}
-        {hiddenCount ? <span className="package-chip more">+{hiddenCount}</span> : null}
+        {visibleValues.length ? visibleValues.map((value) => <span key={value} className="package-chip">{value}</span>) : <span className="package-chip empty">无</span>}
+        {!expanded && hiddenCount > 0 ? (
+          <button type="button" className="package-chip package-chip-button more" onClick={() => setExpanded(true)}>
+            +{hiddenCount}
+          </button>
+        ) : null}
+        {expanded && canExpand ? (
+          <button type="button" className="package-inline-button" onClick={() => setExpanded(false)}>
+            收起
+          </button>
+        ) : null}
       </div>
     </div>
   );
+}
+
+function buildPackageExpansion(item: PackageSummary, nodeMap: Map<string, ModNode>) {
+  const packageNodeUids = new Set(item.node_uids);
+  const requiredPackages = new Map<string, string>();
+  const optionalPackages = new Map<string, string>();
+  const affectedComponents = new Map<string, string>();
+  const issueItems = new Set<string>();
+  const componentNodes = item.node_uids
+    .map((uid) => nodeMap.get(uid))
+    .filter((node): node is ModNode => Boolean(node));
+
+  for (const node of componentNodes) {
+    for (const dep of node.dependencies) {
+      if (packageNodeUids.has(dep.unique_id)) continue;
+      const depNode = nodeMap.get(dep.unique_id);
+      if (!depNode || depNode.top_dir_key === item.top_key) continue;
+
+      const target = dep.required ? requiredPackages : optionalPackages;
+      target.set(depNode.top_dir_key, depNode.top_dir_actual || depNode.name || dep.unique_id);
+    }
+
+    for (const dependentUid of node.dependents) {
+      if (packageNodeUids.has(dependentUid)) continue;
+      affectedComponents.set(dependentUid, nodeLabel(dependentUid, nodeMap));
+    }
+
+    node.missing_required.forEach((ref) => issueItems.add(`缺失必需：${ref}`));
+    node.disabled_required.forEach((ref) => issueItems.add(`禁用必需：${ref}`));
+    node.missing_optional.forEach((ref) => issueItems.add(`缺失可选：${ref}`));
+    node.disabled_optional.forEach((ref) => issueItems.add(`禁用可选：${ref}`));
+  }
+
+  return {
+    requiredPackages: sortLabels([...requiredPackages.values()]),
+    optionalPackages: sortLabels([...optionalPackages.values()]),
+    affectedComponents: sortLabels([...affectedComponents.values()]),
+    issueItems: sortLabels([...issueItems]),
+    componentNodes
+  };
 }
 
 function nodeLabel(uid: string, nodeMap: Map<string, ModNode>) {
@@ -883,15 +1005,6 @@ function IconButton({ children, title, onClick, disabled = false }: { children: 
     <button className="icon-button" title={title} aria-label={title} onClick={onClick} disabled={disabled}>
       {children}
     </button>
-  );
-}
-
-function Metric({ label, value, danger = false }: { label: string; value: number; danger?: boolean }) {
-  return (
-    <div className={`metric ${danger && value ? 'danger' : ''}`}>
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
   );
 }
 
@@ -973,6 +1086,10 @@ function componentType(node: ModNode) {
   if (node.has_dll) return 'DLL';
   if (node.is_content_pack) return '内容包';
   return '普通内容';
+}
+
+function sortLabels(values: string[]) {
+  return values.sort((left, right) => left.localeCompare(right, 'zh-Hans-CN', { sensitivity: 'base' }));
 }
 
 function edgeColor(kind: string) {
