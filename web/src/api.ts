@@ -1,11 +1,93 @@
-import type { AppState, ValleyApi } from './types';
+import type {
+  AppState,
+  ActionPlanResponse,
+  AppStateResponse,
+  DirectoryChoiceResponse,
+  LegacyValleyApi,
+  PreviewActionKind,
+  ValleyApi,
+  ValleyWireApi
+} from './types';
 
-export async function resolveApi(): Promise<ValleyApi> {
-  if (window.pywebview?.api) {
-    return window.pywebview.api;
+export class ValleyClient {
+  constructor(private readonly wireApi: ValleyWireApi) {}
+
+  loadApp(): Promise<AppStateResponse> {
+    return this.wireApi.load_app();
   }
 
-  const injected = await new Promise<ValleyApi | null>((resolve) => {
+  scanGame(gamePath: string): Promise<AppStateResponse> {
+    return this.wireApi.scan_game({ game_path: gamePath });
+  }
+
+  setViewOptions(search: string, statusFilter: string): Promise<AppStateResponse> {
+    return this.wireApi.set_view_options({ search, status_filter: statusFilter });
+  }
+
+  chooseGameDirectory(): Promise<DirectoryChoiceResponse> {
+    return this.wireApi.choose_game_directory();
+  }
+
+  saveProfile(name: string): Promise<AppStateResponse> {
+    return this.wireApi.save_profile({ name });
+  }
+
+  previewAction(kind: PreviewActionKind, target: string): Promise<ActionPlanResponse> {
+    return this.wireApi.preview_action({ kind, target });
+  }
+
+  previewDisableTop(topKey: string): Promise<ActionPlanResponse> {
+    return this.previewAction('disable_top', topKey);
+  }
+
+  previewEnableTop(topKey: string): Promise<ActionPlanResponse> {
+    return this.previewAction('enable_top', topKey);
+  }
+
+  previewApplyProfile(name: string): Promise<ActionPlanResponse> {
+    return this.previewAction('apply_profile', name);
+  }
+
+  applyPlan(planId: string): Promise<AppStateResponse> {
+    return this.wireApi.apply_plan({ plan_id: planId });
+  }
+
+  toCompatibilityApi(): ValleyApi {
+    return {
+      get_initial_state: () => this.loadApp(),
+      scan_game_path: (gamePath: string) => this.scanGame(gamePath),
+      set_filter: (search: string, statusFilter: string) => this.setViewOptions(search, statusFilter),
+      choose_game_directory: () => this.chooseGameDirectory(),
+      save_profile: (name: string) => this.saveProfile(name),
+      plan_disable_top: (topKey: string) => this.previewDisableTop(topKey),
+      plan_enable_top: (topKey: string) => this.previewEnableTop(topKey),
+      plan_apply_profile: (name: string) => this.previewApplyProfile(name),
+      apply_plan: (planId: string) => this.applyPlan(planId)
+    };
+  }
+}
+
+export async function resolveClient(): Promise<ValleyClient> {
+  return new ValleyClient(await resolveWireApi());
+}
+
+export async function resolveWireApi(): Promise<ValleyWireApi> {
+  const currentApi = normalizePywebviewApi(window.pywebview?.api);
+  if (currentApi) {
+    return currentApi;
+  }
+
+  const injected = await waitForPywebviewApi();
+  return normalizePywebviewApi(injected) ?? mockWireApi;
+}
+
+// Compatibility entry point for App.tsx until it is migrated to ValleyClient.
+export async function resolveApi(): Promise<ValleyApi> {
+  return (await resolveClient()).toCompatibilityApi();
+}
+
+function waitForPywebviewApi(): Promise<unknown | null> {
+  return new Promise((resolve) => {
     const timer = window.setTimeout(() => resolve(null), 900);
     window.addEventListener(
       'pywebviewready',
@@ -16,7 +98,62 @@ export async function resolveApi(): Promise<ValleyApi> {
       { once: true }
     );
   });
-  return injected ?? mockApi;
+}
+
+function normalizePywebviewApi(api: unknown): ValleyWireApi | null {
+  if (isValleyWireApi(api)) {
+    return api;
+  }
+  if (isLegacyValleyApi(api)) {
+    return adaptLegacyApi(api);
+  }
+  return null;
+}
+
+function isValleyWireApi(api: unknown): api is ValleyWireApi {
+  return (
+    hasFunction(api, 'load_app') &&
+    hasFunction(api, 'scan_game') &&
+    hasFunction(api, 'set_view_options') &&
+    hasFunction(api, 'choose_game_directory') &&
+    hasFunction(api, 'save_profile') &&
+    hasFunction(api, 'preview_action') &&
+    hasFunction(api, 'apply_plan')
+  );
+}
+
+function isLegacyValleyApi(api: unknown): api is LegacyValleyApi {
+  return (
+    hasFunction(api, 'get_initial_state') &&
+    hasFunction(api, 'scan_game_path') &&
+    hasFunction(api, 'set_filter') &&
+    hasFunction(api, 'choose_game_directory') &&
+    hasFunction(api, 'save_profile') &&
+    hasFunction(api, 'plan_disable_top') &&
+    hasFunction(api, 'plan_enable_top') &&
+    hasFunction(api, 'plan_apply_profile') &&
+    hasFunction(api, 'apply_plan')
+  );
+}
+
+function hasFunction(api: unknown, name: string): boolean {
+  return Boolean(api && typeof api === 'object' && typeof (api as Record<string, unknown>)[name] === 'function');
+}
+
+function adaptLegacyApi(api: LegacyValleyApi): ValleyWireApi {
+  return {
+    load_app: () => api.get_initial_state(),
+    scan_game: ({ game_path }) => api.scan_game_path(game_path),
+    set_view_options: ({ search, status_filter }) => api.set_filter(search, status_filter),
+    choose_game_directory: () => api.choose_game_directory(),
+    save_profile: ({ name }) => api.save_profile(name),
+    preview_action: ({ kind, target }) => {
+      if (kind === 'disable_top') return api.plan_disable_top(target);
+      if (kind === 'enable_top') return api.plan_enable_top(target);
+      return api.plan_apply_profile(target);
+    },
+    apply_plan: ({ plan_id }) => api.apply_plan(plan_id)
+  };
 }
 
 const sampleState: AppState = {
@@ -142,24 +279,24 @@ const sampleState: AppState = {
   parse_errors: []
 };
 
-const mockApi: ValleyApi = {
-  async get_initial_state() {
+const mockWireApi: ValleyWireApi = {
+  async load_app() {
     return { ok: true, message: 'Mock data', state: sampleState };
   },
-  async scan_game_path(gamePath: string) {
-    return { ok: true, message: 'Mock scan complete', state: { ...sampleState, game_path: gamePath } };
+  async scan_game({ game_path }) {
+    return { ok: true, message: 'Mock scan complete', state: { ...sampleState, game_path } };
   },
-  async set_filter(search: string, statusFilter: string) {
+  async set_view_options({ search, status_filter }) {
     const query = search.trim().toLowerCase();
     const match_uids = sampleState.nodes
       .filter((item) => {
         const text = `${item.name} ${item.unique_id} ${item.top_dir_key}`.toLowerCase();
         if (query && !text.includes(query)) return false;
-        if (statusFilter === '启用' && !item.enabled) return false;
-        if (statusFilter === '禁用' && item.enabled) return false;
-        if (statusFilter === '风险' && !item.missing_required.length && !item.disabled_required.length) return false;
-        if (statusFilter === 'DLL' && !item.has_dll) return false;
-        if (statusFilter === '内容包' && !item.is_content_pack) return false;
+        if (status_filter === '启用' && !item.enabled) return false;
+        if (status_filter === '禁用' && item.enabled) return false;
+        if (status_filter === '风险' && !item.missing_required.length && !item.disabled_required.length) return false;
+        if (status_filter === 'DLL' && !item.has_dll) return false;
+        if (status_filter === '内容包' && !item.is_content_pack) return false;
         return true;
       })
       .map((item) => item.unique_id);
@@ -168,7 +305,7 @@ const mockApi: ValleyApi = {
       state: {
         ...sampleState,
         search,
-        status_filter: statusFilter,
+        status_filter,
         packages: sampleState.packages.filter((item) => item.node_uids.some((uid) => match_uids.includes(uid))),
         layout: sampleState.layout
           ? {
@@ -182,7 +319,7 @@ const mockApi: ValleyApi = {
   async choose_game_directory() {
     return { ok: true, path: sampleState.game_path };
   },
-  async save_profile(name: string) {
+  async save_profile({ name }) {
     return {
       ok: true,
       message: `Mock profile saved: ${name}`,
@@ -202,19 +339,19 @@ const mockApi: ValleyApi = {
       }
     };
   },
-  async plan_disable_top(topKey: string) {
-    return plan(`关闭模组组：${topKey}`);
-  },
-  async plan_enable_top(topKey: string) {
-    return plan(`启用模组组：${topKey}`);
-  },
-  async plan_apply_profile(name: string) {
-    return plan(`应用配置组：${name}`);
+  async preview_action({ kind, target }) {
+    return plan(`${previewActionLabel(kind)}：${target}`);
   },
   async apply_plan() {
     return { ok: true, message: 'Mock plan applied', state: sampleState };
   }
 };
+
+function previewActionLabel(kind: PreviewActionKind) {
+  if (kind === 'disable_top') return '关闭模组组';
+  if (kind === 'enable_top') return '启用模组组';
+  return '应用配置组';
+}
 
 function node(
   unique_id: string,

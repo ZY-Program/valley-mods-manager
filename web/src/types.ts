@@ -157,22 +157,63 @@ export type ActionPlan = {
   operations: PlanOperation[];
 };
 
-export type ValleyApi = {
-  get_initial_state(): Promise<ApiResponse<{ state: AppState }>>;
-  scan_game_path(gamePath: string): Promise<ApiResponse<{ state: AppState }>>;
-  set_filter(search: string, statusFilter: string): Promise<ApiResponse<{ state: AppState }>>;
-  choose_game_directory(): Promise<ApiResponse<{ path: string | null }>>;
-  save_profile(name: string): Promise<ApiResponse<{ state: AppState }>>;
-  plan_disable_top(topKey: string): Promise<ApiResponse<{ plan: ActionPlan }>>;
-  plan_enable_top(topKey: string): Promise<ApiResponse<{ plan: ActionPlan }>>;
-  plan_apply_profile(name: string): Promise<ApiResponse<{ plan: ActionPlan }>>;
-  apply_plan(planId: string): Promise<ApiResponse<{ state: AppState }>>;
+export type AppStateResponse = ApiResponse<{ state: AppState }>;
+export type DirectoryChoiceResponse = ApiResponse<{ path: string | null }>;
+export type ActionPlanResponse = ApiResponse<{ plan: ActionPlan }>;
+
+export type ScanGameRequest = {
+  game_path: string;
 };
+
+export type SetViewOptionsRequest = {
+  search: string;
+  status_filter: string;
+};
+
+export type SaveProfileRequest = {
+  name: string;
+};
+
+export type PreviewActionKind = 'disable_top' | 'enable_top' | 'apply_profile';
+
+export type PreviewActionRequest = {
+  kind: PreviewActionKind;
+  target: string;
+};
+
+export type ApplyPlanRequest = {
+  plan_id: string;
+};
+
+export type ValleyWireApi = {
+  load_app(): Promise<AppStateResponse>;
+  scan_game(request: ScanGameRequest): Promise<AppStateResponse>;
+  set_view_options(request: SetViewOptionsRequest): Promise<AppStateResponse>;
+  choose_game_directory(): Promise<DirectoryChoiceResponse>;
+  save_profile(request: SaveProfileRequest): Promise<AppStateResponse>;
+  preview_action(request: PreviewActionRequest): Promise<ActionPlanResponse>;
+  apply_plan(request: ApplyPlanRequest): Promise<AppStateResponse>;
+};
+
+export type LegacyValleyApi = {
+  get_initial_state(): Promise<AppStateResponse>;
+  scan_game_path(gamePath: string): Promise<AppStateResponse>;
+  set_filter(search: string, statusFilter: string): Promise<AppStateResponse>;
+  choose_game_directory(): Promise<DirectoryChoiceResponse>;
+  save_profile(name: string): Promise<AppStateResponse>;
+  plan_disable_top(topKey: string): Promise<ActionPlanResponse>;
+  plan_enable_top(topKey: string): Promise<ActionPlanResponse>;
+  plan_apply_profile(name: string): Promise<ActionPlanResponse>;
+  apply_plan(planId: string): Promise<AppStateResponse>;
+};
+
+// Compatibility alias for App.tsx until it is migrated to ValleyClient.
+export type ValleyApi = LegacyValleyApi;
 
 declare global {
   interface Window {
     pywebview?: {
-      api: ValleyApi;
+      api: ValleyWireApi | LegacyValleyApi;
     };
   }
 }
