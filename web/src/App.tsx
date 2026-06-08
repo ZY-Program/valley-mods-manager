@@ -82,8 +82,11 @@ export default function App() {
   const relatedUids = useMemo(() => buildRelatedSet(selectedUid, nodeMap, state), [selectedUid, nodeMap, state]);
   const selectedActionTopKey = selectedNode?.top_dir_key ?? selectedPackage?.top_key ?? null;
 
-  function selectPackage(topKey: string) {
-    setSelection({ packageKey: topKey, uid: null });
+  function selectPackage(topKey: string, firstUid: string | null = null) {
+    setSelection({ packageKey: topKey, uid: firstUid });
+    if (firstUid) {
+      setSelectionRequest((request) => request + 1);
+    }
   }
 
   function selectNode(uid: string) {
@@ -297,7 +300,7 @@ export default function App() {
                   nodeMap={nodeMap}
                   selected={item.top_key === selectedPackageKey}
                   selectedUid={selectedUid}
-                  onSelectPackage={() => selectPackage(item.top_key)}
+                  onSelectPackage={() => selectPackage(item.top_key, item.node_uids[0] ?? null)}
                   onSelectComponent={(uid) => selectNode(uid)}
                 />
               ))
