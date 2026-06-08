@@ -3,9 +3,7 @@ import type {
   ActionPlanResponse,
   AppStateResponse,
   DirectoryChoiceResponse,
-  LegacyValleyApi,
   PreviewActionKind,
-  ValleyApi,
   ValleyWireApi
 } from './types';
 
@@ -52,19 +50,6 @@ export class ValleyClient {
     return this.wireApi.apply_plan({ plan_id: planId });
   }
 
-  toCompatibilityApi(): ValleyApi {
-    return {
-      get_initial_state: () => this.loadApp(),
-      scan_game_path: (gamePath: string) => this.scanGame(gamePath),
-      set_filter: (search: string, statusFilter: string) => this.setViewOptions(search, statusFilter),
-      choose_game_directory: () => this.chooseGameDirectory(),
-      save_profile: (name: string) => this.saveProfile(name),
-      plan_disable_top: (topKey: string) => this.previewDisableTop(topKey),
-      plan_enable_top: (topKey: string) => this.previewEnableTop(topKey),
-      plan_apply_profile: (name: string) => this.previewApplyProfile(name),
-      apply_plan: (planId: string) => this.applyPlan(planId)
-    };
-  }
 }
 
 export async function resolveClient(): Promise<ValleyClient> {
@@ -79,11 +64,6 @@ export async function resolveWireApi(): Promise<ValleyWireApi> {
 
   const injected = await waitForPywebviewApi();
   return normalizePywebviewApi(injected) ?? mockWireApi;
-}
-
-// Compatibility entry point for App.tsx until it is migrated to ValleyClient.
-export async function resolveApi(): Promise<ValleyApi> {
-  return (await resolveClient()).toCompatibilityApi();
 }
 
 function waitForPywebviewApi(): Promise<unknown | null> {
@@ -104,9 +84,6 @@ function normalizePywebviewApi(api: unknown): ValleyWireApi | null {
   if (isValleyWireApi(api)) {
     return api;
   }
-  if (isLegacyValleyApi(api)) {
-    return adaptLegacyApi(api);
-  }
   return null;
 }
 
@@ -122,38 +99,8 @@ function isValleyWireApi(api: unknown): api is ValleyWireApi {
   );
 }
 
-function isLegacyValleyApi(api: unknown): api is LegacyValleyApi {
-  return (
-    hasFunction(api, 'get_initial_state') &&
-    hasFunction(api, 'scan_game_path') &&
-    hasFunction(api, 'set_filter') &&
-    hasFunction(api, 'choose_game_directory') &&
-    hasFunction(api, 'save_profile') &&
-    hasFunction(api, 'plan_disable_top') &&
-    hasFunction(api, 'plan_enable_top') &&
-    hasFunction(api, 'plan_apply_profile') &&
-    hasFunction(api, 'apply_plan')
-  );
-}
-
 function hasFunction(api: unknown, name: string): boolean {
   return Boolean(api && typeof api === 'object' && typeof (api as Record<string, unknown>)[name] === 'function');
-}
-
-function adaptLegacyApi(api: LegacyValleyApi): ValleyWireApi {
-  return {
-    load_app: () => api.get_initial_state(),
-    scan_game: ({ game_path }) => api.scan_game_path(game_path),
-    set_view_options: ({ search, status_filter }) => api.set_filter(search, status_filter),
-    choose_game_directory: () => api.choose_game_directory(),
-    save_profile: ({ name }) => api.save_profile(name),
-    preview_action: ({ kind, target }) => {
-      if (kind === 'disable_top') return api.plan_disable_top(target);
-      if (kind === 'enable_top') return api.plan_enable_top(target);
-      return api.plan_apply_profile(target);
-    },
-    apply_plan: ({ plan_id }) => api.apply_plan(plan_id)
-  };
 }
 
 const sampleState: AppState = {

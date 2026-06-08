@@ -195,25 +195,10 @@ export type ValleyWireApi = {
   apply_plan(request: ApplyPlanRequest): Promise<AppStateResponse>;
 };
 
-export type LegacyValleyApi = {
-  get_initial_state(): Promise<AppStateResponse>;
-  scan_game_path(gamePath: string): Promise<AppStateResponse>;
-  set_filter(search: string, statusFilter: string): Promise<AppStateResponse>;
-  choose_game_directory(): Promise<DirectoryChoiceResponse>;
-  save_profile(name: string): Promise<AppStateResponse>;
-  plan_disable_top(topKey: string): Promise<ActionPlanResponse>;
-  plan_enable_top(topKey: string): Promise<ActionPlanResponse>;
-  plan_apply_profile(name: string): Promise<ActionPlanResponse>;
-  apply_plan(planId: string): Promise<AppStateResponse>;
-};
-
-// Compatibility alias for App.tsx until it is migrated to ValleyClient.
-export type ValleyApi = LegacyValleyApi;
-
 declare global {
   interface Window {
     pywebview?: {
-      api: ValleyWireApi | LegacyValleyApi;
+      api: ValleyWireApi;
     };
   }
 }

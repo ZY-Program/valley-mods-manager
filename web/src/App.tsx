@@ -10,13 +10,14 @@ import {
   Search,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { resolveApi } from './api';
+import { resolveClient, type ValleyClient } from './api';
 import { IconButton, PlanDialog, Toast } from './components/CommonUi';
 import { DetailsPanel } from './components/DetailsPanel';
 import { GraphView } from './components/GraphView';
 import { PackageRow } from './components/PackageList';
-import { buildRelatedSet, VIRTUAL_SMAPI_UID } from './graphPresentation';
-import type { ActionPlan, ApiResponse, AppState, ValleyApi } from './types';
+import { buildRelatedSet } from './graphPresentation';
+import { useSelection } from './hooks/useSelection';
+import type { ActionPlan, ApiResponse, AppState } from './types';
 
 const DEFAULT_SIDEBAR_WIDTH = 350;
 const MIN_SIDEBAR_WIDTH = 320;
@@ -26,7 +27,7 @@ const DETAILS_PANEL_WIDTH = 340;
 const SIDEBAR_RESIZER_WIDTH = 10;
 
 export default function App() {
-  const apiRef = useRef<ValleyApi | null>(null);
+  const clientRef = useRef<ValleyClient | null>(null);
   const filterTimer = useRef<number | null>(null);
   const dragRef = useRef<{ x: number; y: number } | null>(null);
   const sidebarResizeRef = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
@@ -34,7 +35,6 @@ export default function App() {
   const [pathInput, setPathInput] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('全部');
-  const [selection, setSelection] = useState<{ packageKey: string | null; uid: string | null }>({ packageKey: null, uid: null });
   const [selectedProfile, setSelectedProfile] = useState('');
   const [profileName, setProfileName] = useState('');
   const [plan, setPlan] = useState<ActionPlan | null>(null);
@@ -43,26 +43,25 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 24, y: 26 });
-  const [selectionRequest, setSelectionRequest] = useState(0);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
   const [sidebarResizing, setSidebarResizing] = useState(false);
 
   useEffect(() => {
     void run(async () => {
-      apiRef.current = await resolveApi();
-      const response = await apiRef.current.get_initial_state();
+      clientRef.current = await resolveClient();
+      const response = await clientRef.current.loadApp();
       applyResponse(response);
     });
   }, []);
 
   useEffect(() => {
-    if (!state || !apiRef.current) return;
+    if (!state || !clientRef.current) return;
     if (filterTimer.current) {
       window.clearTimeout(filterTimer.current);
     }
     filterTimer.current = window.setTimeout(() => {
       void run(async () => {
-        const response = await apiRef.current?.set_filter(search, statusFilter);
+        const response = await clientRef.current?.setViewOptions(search, statusFilter);
         if (response) applyResponse(response, false);
       }, false);
     }, 140);
@@ -106,42 +105,19 @@ export default function App() {
 
   const nodeMap = useMemo(() => new Map((state?.nodes ?? []).map((node) => [node.unique_id, node])), [state]);
   const rectMap = useMemo(() => new Map((state?.layout?.rects ?? []).map((rect) => [rect.uid, rect])), [state]);
-  const selectedUid = selection.uid;
-  const selectedPackageKey = selection.packageKey;
-  const selectedNode = selectedUid ? nodeMap.get(selectedUid) ?? null : null;
-  const selectedPackage = selectedPackageKey
-    ? state?.packages.find((item) => item.top_key === selectedPackageKey) ?? null
-    : null;
+  const {
+    selectedUid,
+    selectedPackageKey,
+    selectedNode,
+    selectedPackage,
+    selectedActionTopKey,
+    selectionRequest,
+    selectPackage,
+    selectNode,
+    clearNodeSelection,
+    clearSelection
+  } = useSelection(state);
   const relatedUids = useMemo(() => buildRelatedSet(selectedUid, nodeMap, state), [selectedUid, nodeMap, state]);
-  const selectedActionTopKey = selectedNode?.top_dir_key ?? selectedPackage?.top_key ?? null;
-
-  function selectPackage(topKey: string, firstUid: string | null = null) {
-    setSelection({ packageKey: topKey, uid: firstUid });
-    if (firstUid) {
-      setSelectionRequest((request) => request + 1);
-    }
-  }
-
-  function selectNode(uid: string) {
-    if (uid === VIRTUAL_SMAPI_UID) {
-      setSelection({ packageKey: null, uid });
-      setSelectionRequest((request) => request + 1);
-      return;
-    }
-
-    const node = nodeMap.get(uid);
-    if (!node || !state?.packages.some((item) => item.top_key === node.top_dir_key)) {
-      setSelection((current) => ({ packageKey: current.packageKey, uid: null }));
-      return;
-    }
-
-    setSelection({ packageKey: node.top_dir_key, uid });
-    setSelectionRequest((request) => request + 1);
-  }
-
-  function clearNodeSelection() {
-    setSelection((current) => ({ ...current, uid: null }));
-  }
 
   function clampSidebarWidth(width: number) {
     const viewportLimitedMax = window.innerWidth - DETAILS_PANEL_WIDTH - GRAPH_PANEL_MIN_WIDTH - SIDEBAR_RESIZER_WIDTH;
@@ -201,28 +177,6 @@ export default function App() {
       setSearch(nextState.search ?? '');
       setStatusFilter(nextState.status_filter || '全部');
 
-      const visiblePackageKeys = new Set(nextState.packages.map((item) => item.top_key));
-      const matchedUids = new Set(nextState.layout?.route?.match_uids ?? nextState.nodes.map((node) => node.unique_id));
-
-      setSelection((current) => {
-        if (current.uid === VIRTUAL_SMAPI_UID) {
-          return { packageKey: null, uid: current.uid };
-        }
-        if (current.uid) {
-          const nextNode = nextState.nodes.find((node) => node.unique_id === current.uid);
-          if (nextNode && matchedUids.has(current.uid) && visiblePackageKeys.has(nextNode.top_dir_key)) {
-            return { packageKey: nextNode.top_dir_key, uid: current.uid };
-          }
-          if (current.packageKey && visiblePackageKeys.has(current.packageKey)) {
-            return { packageKey: current.packageKey, uid: null };
-          }
-          return { packageKey: null, uid: null };
-        }
-        if (current.packageKey && visiblePackageKeys.has(current.packageKey)) {
-          return current;
-        }
-        return { packageKey: null, uid: null };
-      });
     }
     if (showMessage && response.message) {
       setNotice(response.message);
@@ -231,43 +185,43 @@ export default function App() {
 
   async function scanCurrentPath() {
     await run(async () => {
-      const api = await getApi();
-      const response = await api.scan_game_path(pathInput);
+      const client = await getClient();
+      const response = await client.scanGame(pathInput);
       applyResponse(response);
-      setSelection({ packageKey: null, uid: null });
+      clearSelection();
     });
   }
 
   async function browsePath() {
     await run(async () => {
-      const api = await getApi();
-      const response = await api.choose_game_directory();
+      const client = await getClient();
+      const response = await client.chooseGameDirectory();
       if (!response.ok) {
         setError(response.error || '选择目录失败。');
         return;
       }
       if (response.path) {
         setPathInput(response.path);
-        const scanResponse = await api.scan_game_path(response.path);
+        const scanResponse = await client.scanGame(response.path);
         applyResponse(scanResponse);
-        setSelection({ packageKey: null, uid: null });
+        clearSelection();
       }
     });
   }
 
   async function previewDisable() {
     if (!selectedActionTopKey) return;
-    await previewPlan((await getApi()).plan_disable_top(selectedActionTopKey));
+    await previewPlan((await getClient()).previewDisableTop(selectedActionTopKey));
   }
 
   async function previewEnable() {
     if (!selectedActionTopKey) return;
-    await previewPlan((await getApi()).plan_enable_top(selectedActionTopKey));
+    await previewPlan((await getClient()).previewEnableTop(selectedActionTopKey));
   }
 
   async function previewProfile() {
     if (!selectedProfile) return;
-    await previewPlan((await getApi()).plan_apply_profile(selectedProfile));
+    await previewPlan((await getClient()).previewApplyProfile(selectedProfile));
   }
 
   async function previewPlan(promise: Promise<ApiResponse<{ plan: ActionPlan }>>) {
@@ -284,7 +238,7 @@ export default function App() {
   async function applyPlan() {
     if (!plan || plan.blocked) return;
     await run(async () => {
-      const response = await (await getApi()).apply_plan(plan.id);
+      const response = await (await getClient()).applyPlan(plan.id);
       setPlan(null);
       applyResponse(response);
     });
@@ -297,17 +251,17 @@ export default function App() {
       return;
     }
     await run(async () => {
-      const response = await (await getApi()).save_profile(name);
+      const response = await (await getClient()).saveProfile(name);
       setProfileName('');
       applyResponse(response);
     });
   }
 
-  async function getApi() {
-    if (!apiRef.current) {
-      apiRef.current = await resolveApi();
+  async function getClient() {
+    if (!clientRef.current) {
+      clientRef.current = await resolveClient();
     }
-    return apiRef.current;
+    return clientRef.current;
   }
 
   function resetGraph() {
