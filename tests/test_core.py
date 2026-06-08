@@ -497,7 +497,7 @@ class WebApiTests(unittest.TestCase):
             _write_manifest(mods_root / "Child", "Example.Child", "Child", dependencies=[{"UniqueID": "Example.Core"}])
 
             api = WebApi(initial_game_path=game_root, store=StateStore(state_path))
-            response = api.get_initial_state()
+            response = api.load_app()
 
             self.assertTrue(response["ok"])
             state = response["state"]
@@ -506,6 +506,16 @@ class WebApiTests(unittest.TestCase):
             self.assertEqual(len(state["nodes"]), 2)
             self.assertTrue(state["layout"]["route"]["edges"])
             self.assertTrue(any(package["top_key"] == "Core" for package in state["packages"]))
+            for old_method in (
+                "get_initial_state",
+                "scan_game_path",
+                "set_filter",
+                "plan_disable_top",
+                "plan_enable_top",
+                "plan_apply_profile",
+                "get_profiles",
+            ):
+                self.assertFalse(hasattr(api, old_method), old_method)
 
     @patch("valley_mods_manager.actions.is_game_running", return_value=False)
     def test_plan_id_is_required_and_valid_plan_applies_once(self, _running: object) -> None:
@@ -517,24 +527,24 @@ class WebApiTests(unittest.TestCase):
             _write_manifest(mods_root / "Child", "Example.Child", "Child", dependencies=[{"UniqueID": "Example.Core"}])
 
             api = WebApi(initial_game_path=game_root, store=StateStore(state_path))
-            self.assertTrue(api.get_initial_state()["ok"])
+            self.assertTrue(api.load_app()["ok"])
 
-            invalid = api.apply_plan("missing")
+            invalid = api.apply_plan({"plan_id": "missing"})
             self.assertFalse(invalid["ok"])
             self.assertIn("不存在", invalid["error"])
 
-            plan_response = api.plan_disable_top("Core")
+            plan_response = api.preview_action({"kind": "disable_top", "target": "Core"})
             plan = plan_response["plan"]
             self.assertFalse(plan["blocked"])
             self.assertTrue(plan["id"])
 
-            applied = api.apply_plan(plan["id"])
+            applied = api.apply_plan({"plan_id": plan["id"]})
             self.assertTrue(applied["ok"])
             self.assertFalse((mods_root / "Core").exists())
             self.assertTrue((mods_root / ".Core").exists())
             self.assertTrue((mods_root / ".Child").exists())
 
-            replay = api.apply_plan(plan["id"])
+            replay = api.apply_plan({"plan_id": plan["id"]})
             self.assertFalse(replay["ok"])
 
     @patch("valley_mods_manager.actions.is_game_running", return_value=False)
@@ -547,8 +557,8 @@ class WebApiTests(unittest.TestCase):
             _write_manifest(mods_root / ".B", "B.Mod", "B")
 
             api = WebApi(initial_game_path=game_root, store=StateStore(state_path))
-            self.assertTrue(api.get_initial_state()["ok"])
-            saved = api.save_profile("baseline")
+            self.assertTrue(api.load_app()["ok"])
+            saved = api.save_profile({"name": "baseline"})
 
             self.assertTrue(saved["ok"])
             self.assertEqual(saved["state"]["profiles"][0]["name"], "baseline")
@@ -557,8 +567,8 @@ class WebApiTests(unittest.TestCase):
             if (mods_root / ".B").exists():
                 (mods_root / ".B" / "manifest.json").unlink()
                 (mods_root / ".B").rmdir()
-            api.scan_game_path(str(game_root))
-            plan_response = api.plan_apply_profile("baseline")
+            api.scan_game({"game_path": str(game_root)})
+            plan_response = api.preview_action({"kind": "apply_profile", "target": "baseline"})
 
             self.assertTrue(plan_response["ok"])
             self.assertEqual(plan_response["plan"]["title"], "应用配置组：baseline")
