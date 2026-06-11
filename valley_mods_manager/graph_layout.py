@@ -907,37 +907,4 @@ def build_package_route_graph_layout(
     )
 
 
-def package_related_keys(packages: list[dict], selected_key: str | None) -> set[str]:
-    if not selected_key:
-        return set()
-    pkg_map = {p["top_key"]: p for p in packages}
-    related: set[str] = {selected_key}
 
-    def collect_upstream(key: str) -> None:
-        pkg = pkg_map.get(key)
-        if not pkg:
-            return
-        for up_key in pkg.get("inter_upstream_keys", []):
-            if up_key in related:
-                continue
-            related.add(up_key)
-            collect_upstream(up_key)
-
-    def collect_downstream(key: str) -> None:
-        pkg = pkg_map.get(key)
-        if not pkg:
-            return
-        for down_key in pkg.get("inter_downstream_keys", []):
-            if down_key in related:
-                continue
-            related.add(down_key)
-            collect_downstream(down_key)
-
-    collect_upstream(selected_key)
-    collect_downstream(selected_key)
-    return related
-
-
-def matching_packages(scan: ScanResult, search: str = "", status_filter: str = "全部") -> set[str]:
-    matched_uids = matching_nodes(scan, search, status_filter)
-    return {scan.nodes[uid].top_dir_key for uid in matched_uids if uid in scan.nodes}

@@ -51,8 +51,6 @@ export type PackageSummary = {
   type_badges: string[];
   route_badge: string;
   risk_count: number;
-  upstream_uids: string[];
-  downstream_uids: string[];
   required_issue_refs: string[];
   optional_issue_refs: string[];
   layer: number;
@@ -68,28 +66,6 @@ export type GraphRect = {
   height: number;
   center_x: number;
   center_y: number;
-};
-
-export type RouteEdge = {
-  source_uid: string;
-  target_uid: string;
-  required: boolean;
-  kind: string;
-};
-
-export type RouteInfo = {
-  edges: RouteEdge[];
-  labels: Record<string, string>;
-  roles: Record<string, string>;
-  trunk_uids: string[];
-  trunk_roots: string[];
-  branch_uids: string[];
-  optional_uids: string[];
-  orphan_uids: string[];
-  risk_uids: string[];
-  virtual_uids: string[];
-  match_uids: string[];
-  groups: Record<string, string[]>;
 };
 
 export type PackageRouteEdge = {
@@ -119,7 +95,7 @@ export type Layout = {
   height: number;
   mode: string;
   rects: GraphRect[];
-  route: RouteInfo | null;
+  route: null;
   package_route: PackageRouteInfo | null;
 };
 

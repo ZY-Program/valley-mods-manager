@@ -7,7 +7,6 @@ from .actions import ActionPlan
 from .graph_layout import (
     GraphLayout,
     PackageRouteGraphInfo,
-    RouteGraphInfo,
     build_package_route_graph_layout,
     build_route_graph_layout,
     matching_nodes,
@@ -210,27 +209,8 @@ def layout_dto(layout: GraphLayout) -> dict[str, Any]:
             }
             for rect in layout.rects.values()
         ],
-        "route": route_dto(layout.route),
+        "route": None,
         "package_route": package_route_dto(layout.package_route),
-    }
-
-
-def route_dto(route: RouteGraphInfo | None) -> dict[str, Any] | None:
-    if not route:
-        return None
-    return {
-        "edges": [asdict(edge) for edge in route.edges],
-        "labels": route.labels,
-        "roles": route.roles,
-        "trunk_uids": sorted(route.trunk_uids, key=str.lower),
-        "trunk_roots": list(route.trunk_roots),
-        "branch_uids": sorted(route.branch_uids, key=str.lower),
-        "optional_uids": sorted(route.optional_uids, key=str.lower),
-        "orphan_uids": sorted(route.orphan_uids, key=str.lower),
-        "risk_uids": sorted(route.risk_uids, key=str.lower),
-        "virtual_uids": sorted(route.virtual_uids, key=str.lower),
-        "match_uids": sorted(route.match_uids, key=str.lower),
-        "groups": {key: list(value) for key, value in route.groups.items()},
     }
 
 

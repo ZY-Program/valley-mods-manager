@@ -358,8 +358,6 @@ function pkg(
     type_badges,
     route_badge,
     risk_count: type_badges.includes('风险') ? 1 : 0,
-    upstream_uids: [],
-    downstream_uids: [],
     required_issue_refs: type_badges.includes('风险') ? ['Missing.Required'] : [],
     optional_issue_refs: [],
     layer: 0,
