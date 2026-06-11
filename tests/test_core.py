@@ -11,6 +11,7 @@ from valley_mods_manager.graph_layout import (
     ViewTransform,
     build_focus_graph_layout,
     build_graph_layout,
+    build_package_route_graph_layout,
     build_route_graph_layout,
     dependency_tree_children,
     dependency_tree_roots,
@@ -437,7 +438,8 @@ class PackageSummaryTests(unittest.TestCase):
 
             result = scan_mods(root)
             layout = build_route_graph_layout(result)
-            summaries = build_package_summaries(result, layout.route)
+            pkg_layout = build_package_route_graph_layout(result)
+            summaries = build_package_summaries(result, layout.route, pkg_route=pkg_layout.package_route)
             bundle = next(summary for summary in summaries if summary.top_key == "Bundle")
 
             self.assertEqual(set(bundle.node_uids), {"Example.BundleDll", "Example.BundleContent"})
@@ -463,7 +465,8 @@ class PackageSummaryTests(unittest.TestCase):
             result = scan_mods(root)
             layout = build_route_graph_layout(result)
             matches = matching_nodes(result, search="content", status_filter="全部")
-            summaries = build_package_summaries(result, layout.route, matches)
+            pkg_layout = build_package_route_graph_layout(result, match_uids=matches)
+            summaries = build_package_summaries(result, layout.route, matches, pkg_route=pkg_layout.package_route)
             bundle = next(summary for summary in summaries if summary.top_key == "Bundle")
 
             self.assertEqual(bundle.matched_uids, frozenset({"Example.BundleContent"}))
@@ -478,11 +481,34 @@ class PackageSummaryTests(unittest.TestCase):
 
             result = scan_mods(root)
             layout = build_route_graph_layout(result)
-            summaries = build_package_summaries(result, layout.route)
+            pkg_layout = build_package_route_graph_layout(result)
+            summaries = build_package_summaries(result, layout.route, pkg_route=pkg_layout.package_route)
             bundle = next(summary for summary in summaries if summary.top_key == "Bundle")
 
             self.assertEqual(bundle.representative_uid, "Example.BundleCore")
-            self.assertEqual(bundle.route_badge, "主干")
+            self.assertEqual(bundle.route_badge, "支线")
+            self.assertEqual(pkg_layout.package_route.roles.get("Bundle"), "branch")
+
+    def test_package_route_badge_uses_pkg_route_roles_when_available(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_manifest(root / "Core", "Example.Core", "Core")
+            _write_manifest(root / "Child", "Example.Child", "Child", dependencies=[{"UniqueID": "Example.Core"}])
+            _write_manifest(root / "Standalone", "Example.Standalone", "Standalone")
+
+            result = scan_mods(root)
+            layout = build_route_graph_layout(result)
+            pkg_layout = build_package_route_graph_layout(result)
+            summaries = build_package_summaries(result, layout.route, pkg_route=pkg_layout.package_route)
+
+            core_summary = next(s for s in summaries if s.top_key == "Core")
+            child_summary = next(s for s in summaries if s.top_key == "Child")
+            standalone_summary = next(s for s in summaries if s.top_key == "Standalone")
+
+            self.assertEqual(pkg_layout.package_route.roles.get("Core"), "branch")
+            self.assertEqual(pkg_layout.package_route.roles.get("Standalone"), "orphan")
+            self.assertEqual(standalone_summary.route_badge, "独立")
+            self.assertNotEqual(core_summary.route_badge, "风险节点")
 
 
 class WebApiTests(unittest.TestCase):
