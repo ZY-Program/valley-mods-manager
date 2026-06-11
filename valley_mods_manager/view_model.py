@@ -6,7 +6,9 @@ from typing import Any, Mapping
 from .actions import ActionPlan
 from .graph_layout import (
     GraphLayout,
+    PackageRouteGraphInfo,
     RouteGraphInfo,
+    build_package_route_graph_layout,
     build_route_graph_layout,
     matching_nodes,
 )
@@ -51,7 +53,8 @@ def build_view_model(
 
     matches = matching_nodes(scan, search_text, status_filter)
     layout = build_route_graph_layout(scan, match_uids=matches)
-    packages = build_package_summaries(scan, layout.route, matches)
+    pkg_layout = build_package_route_graph_layout(scan, match_uids=matches)
+    packages = build_package_summaries(scan, layout.route, matches, pkg_layout.package_route)
     return {
         "game_path": str(scan.game_path or game_path),
         "mods_path": str(scan.mods_path),
@@ -71,7 +74,7 @@ def build_view_model(
             for state in sorted(scan.top_dirs.values(), key=lambda item: item.key.lower())
         ],
         "packages": [package_dto(summary) for summary in packages],
-        "layout": layout_dto(layout),
+        "layout": layout_dto(pkg_layout),
         "profiles": profiles_dto(profiles),
         "parse_errors": [
             {
@@ -184,6 +187,9 @@ def package_dto(summary: PackageSummary) -> dict[str, Any]:
         "downstream_uids": sorted(summary.downstream_uids, key=str.lower),
         "required_issue_refs": list(summary.required_issue_refs),
         "optional_issue_refs": list(summary.optional_issue_refs),
+        "layer": summary.layer,
+        "inter_upstream_keys": sorted(summary.inter_upstream_keys, key=str.lower),
+        "inter_downstream_keys": sorted(summary.inter_downstream_keys, key=str.lower),
     }
 
 
@@ -205,6 +211,7 @@ def layout_dto(layout: GraphLayout) -> dict[str, Any]:
             for rect in layout.rects.values()
         ],
         "route": route_dto(layout.route),
+        "package_route": package_route_dto(layout.package_route),
     }
 
 
@@ -223,5 +230,24 @@ def route_dto(route: RouteGraphInfo | None) -> dict[str, Any] | None:
         "risk_uids": sorted(route.risk_uids, key=str.lower),
         "virtual_uids": sorted(route.virtual_uids, key=str.lower),
         "match_uids": sorted(route.match_uids, key=str.lower),
+        "groups": {key: list(value) for key, value in route.groups.items()},
+    }
+
+
+def package_route_dto(route: PackageRouteGraphInfo | None) -> dict[str, Any] | None:
+    if not route:
+        return None
+    return {
+        "edges": [asdict(edge) for edge in route.edges],
+        "labels": route.labels,
+        "roles": route.roles,
+        "trunk_keys": sorted(route.trunk_keys, key=str.lower),
+        "trunk_roots": list(route.trunk_roots),
+        "branch_keys": sorted(route.branch_keys, key=str.lower),
+        "optional_keys": sorted(route.optional_keys, key=str.lower),
+        "orphan_keys": sorted(route.orphan_keys, key=str.lower),
+        "risk_keys": sorted(route.risk_keys, key=str.lower),
+        "virtual_keys": sorted(route.virtual_keys, key=str.lower),
+        "match_keys": sorted(route.match_keys, key=str.lower),
         "groups": {key: list(value) for key, value in route.groups.items()},
     }

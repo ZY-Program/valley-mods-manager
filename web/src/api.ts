@@ -153,72 +153,63 @@ const sampleState: AppState = {
       'Rafseazz.RidgesideVillage',
       ['混合包'],
       '支线',
-      true
+      true,
+      ['ContentPatcher', 'SpaceCore'],
+      []
     ),
-    pkg('DisabledMod', '.DisabledMod', ['Example.Disabled'], 'Example.Disabled', ['禁用'], '支线', false),
-    pkg('RiskPack', 'RiskPack', ['Example.RiskPack'], 'Example.RiskPack', ['内容包', '风险'], '风险节点', true)
+    pkg('DisabledMod', '.DisabledMod', ['Example.Disabled'], 'Example.Disabled', ['禁用'], '支线', false, ['ContentPatcher'], []),
+    pkg('RiskPack', 'RiskPack', ['Example.RiskPack'], 'Example.RiskPack', ['内容包', '风险'], '风险节点', true, [], [])
   ],
   layout: {
     width: 1350,
     height: 620,
-    mode: 'route',
+    mode: 'package_route',
     rects: [
       rect('__virtual_smapi_route_start__', 96, 261),
-      rect('Pathoschild.ContentPatcher', 366, 261),
-      rect('spacechase0.SpaceCore', 366, 179),
-      rect('Rafseazz.RidgesideVillage', 636, 261),
-      rect('Rafseazz.RSVCP', 636, 343),
-      rect('Example.Disabled', 906, 261),
-      rect('Example.RiskPack', 1176, 179)
+      rect('ContentPatcher', 366, 261),
+      rect('SpaceCore', 366, 179),
+      rect('Ridgeside Village', 636, 261),
+      rect('DisabledMod', 906, 261),
+      rect('RiskPack', 1176, 179)
     ],
-    route: {
+    route: null,
+    package_route: {
       edges: [
-        edge('__virtual_smapi_route_start__', 'Pathoschild.ContentPatcher', 'main'),
-        edge('__virtual_smapi_route_start__', 'spacechase0.SpaceCore', 'branch'),
-        edge('Pathoschild.ContentPatcher', 'Rafseazz.RidgesideVillage', 'branch'),
-        edge('spacechase0.SpaceCore', 'Rafseazz.RidgesideVillage', 'branch'),
-        edge('Pathoschild.ContentPatcher', 'Rafseazz.RSVCP', 'branch'),
-        edge('spacechase0.SpaceCore', 'Rafseazz.RSVCP', 'branch'),
-        edge('Pathoschild.ContentPatcher', 'Example.Disabled', 'secondary')
+        pkgEdge('__virtual_smapi_route_start__', 'ContentPatcher', 'main'),
+        pkgEdge('__virtual_smapi_route_start__', 'SpaceCore', 'branch'),
+        pkgEdge('ContentPatcher', 'Ridgeside Village', 'branch'),
+        pkgEdge('SpaceCore', 'Ridgeside Village', 'branch'),
+        pkgEdge('ContentPatcher', 'DisabledMod', 'secondary')
       ],
       labels: {
-        __virtual_smapi_route_start__: 'SMAPI',
-        'Pathoschild.ContentPatcher': 'ContentPatcher',
-        'spacechase0.SpaceCore': 'SpaceCore',
-        'Rafseazz.RidgesideVillage': 'RidgesideVillage',
-        'Rafseazz.RSVCP': 'RSVCP',
-        'Example.Disabled': 'Disabled',
-        'Example.RiskPack': 'RiskPack'
+        '__virtual_smapi_route_start__': 'SMAPI',
+        'ContentPatcher': 'ContentPatcher',
+        'SpaceCore': 'SpaceCore',
+        'Ridgeside Village': 'Ridgeside Village',
+        'DisabledMod': '.DisabledMod',
+        'RiskPack': 'RiskPack'
       },
       roles: {
-        'Pathoschild.ContentPatcher': 'trunk',
-        'spacechase0.SpaceCore': 'trunk',
-        'Rafseazz.RidgesideVillage': 'branch',
-        'Rafseazz.RSVCP': 'branch',
-        'Example.Disabled': 'branch',
-        'Example.RiskPack': 'risk'
+        'ContentPatcher': 'trunk',
+        'SpaceCore': 'trunk',
+        'Ridgeside Village': 'branch',
+        'DisabledMod': 'branch',
+        'RiskPack': 'orphan'
       },
-      trunk_uids: ['Pathoschild.ContentPatcher', 'spacechase0.SpaceCore'],
-      trunk_roots: ['Pathoschild.ContentPatcher', 'spacechase0.SpaceCore'],
-      branch_uids: ['Rafseazz.RidgesideVillage', 'Rafseazz.RSVCP', 'Example.Disabled'],
-      optional_uids: [],
-      orphan_uids: [],
-      risk_uids: ['Example.RiskPack'],
-      virtual_uids: ['__virtual_smapi_route_start__'],
-      match_uids: [
-        'Pathoschild.ContentPatcher',
-        'spacechase0.SpaceCore',
-        'Rafseazz.RidgesideVillage',
-        'Rafseazz.RSVCP',
-        'Example.Disabled',
-        'Example.RiskPack'
-      ],
+      trunk_keys: ['ContentPatcher', 'SpaceCore'],
+      trunk_roots: ['ContentPatcher', 'SpaceCore'],
+      branch_keys: ['Ridgeside Village', 'DisabledMod'],
+      optional_keys: [],
+      orphan_keys: ['RiskPack'],
+      risk_keys: ['RiskPack'],
+      virtual_keys: ['__virtual_smapi_route_start__'],
+      match_keys: ['ContentPatcher', 'SpaceCore', 'Ridgeside Village', 'DisabledMod', 'RiskPack'],
       groups: {
-        trunk: ['Pathoschild.ContentPatcher', 'spacechase0.SpaceCore'],
-        branch: ['Rafseazz.RidgesideVillage', 'Rafseazz.RSVCP', 'Example.Disabled'],
+        trunk: ['ContentPatcher', 'SpaceCore'],
+        branch: ['Ridgeside Village', 'DisabledMod'],
         optional: [],
-        orphan: [],
-        risk: ['Example.RiskPack']
+        orphan: ['RiskPack'],
+        risk: ['RiskPack']
       }
     }
   },
@@ -247,6 +238,10 @@ const mockWireApi: ValleyWireApi = {
         return true;
       })
       .map((item) => item.unique_id);
+    const match_keys = [...new Set(match_uids.map((uid) => {
+      const node = sampleState.nodes.find((n) => n.unique_id === uid);
+      return node?.top_dir_key ?? uid;
+    }))];
     return {
       ok: true,
       state: {
@@ -257,7 +252,9 @@ const mockWireApi: ValleyWireApi = {
         layout: sampleState.layout
           ? {
               ...sampleState.layout,
-              route: sampleState.layout.route ? { ...sampleState.layout.route, match_uids } : null
+              package_route: sampleState.layout.package_route
+                ? { ...sampleState.layout.package_route, match_keys }
+                : null
             }
           : null
       }
@@ -347,7 +344,9 @@ function pkg(
   representative_uid: string,
   type_badges: string[],
   route_badge: string,
-  enabled: boolean
+  enabled: boolean,
+  inter_upstream_keys: string[] = [],
+  inter_downstream_keys: string[] = []
 ) {
   return {
     top_key,
@@ -362,7 +361,10 @@ function pkg(
     upstream_uids: [],
     downstream_uids: [],
     required_issue_refs: type_badges.includes('风险') ? ['Missing.Required'] : [],
-    optional_issue_refs: []
+    optional_issue_refs: [],
+    layer: 0,
+    inter_upstream_keys,
+    inter_downstream_keys
   };
 }
 
@@ -372,6 +374,10 @@ function rect(uid: string, x: number, y: number) {
 
 function edge(source_uid: string, target_uid: string, kind: string) {
   return { source_uid, target_uid, required: kind !== 'optional', kind };
+}
+
+function pkgEdge(source_key: string, target_key: string, kind: string) {
+  return { source_key, target_key, required: kind !== 'optional', kind };
 }
 
 function plan(title: string) {

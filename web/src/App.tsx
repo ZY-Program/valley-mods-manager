@@ -16,7 +16,7 @@ import { DetailsPanel } from './components/DetailsPanel';
 import { GraphView } from './components/GraphView';
 import { PackageRow } from './components/PackageList';
 import { buildRelatedSet } from './graphPresentation';
-import { useSelection } from './hooks/useSelection';
+import { useSelection, VIRTUAL_SMAPI_UID } from './hooks/useSelection';
 import type { ActionPlan, ApiResponse, AppState } from './types';
 
 const DEFAULT_SIDEBAR_WIDTH = 350;
@@ -104,20 +104,17 @@ export default function App() {
   }, [sidebarResizing]);
 
   const nodeMap = useMemo(() => new Map((state?.nodes ?? []).map((node) => [node.unique_id, node])), [state]);
+  const packageMap = useMemo(() => new Map((state?.packages ?? []).map((pkg) => [pkg.top_key, pkg])), [state]);
   const rectMap = useMemo(() => new Map((state?.layout?.rects ?? []).map((rect) => [rect.uid, rect])), [state]);
   const {
-    selectedUid,
     selectedPackageKey,
-    selectedNode,
     selectedPackage,
     selectedActionTopKey,
     selectionRequest,
     selectPackage,
-    selectNode,
-    clearNodeSelection,
     clearSelection
   } = useSelection(state);
-  const relatedUids = useMemo(() => buildRelatedSet(selectedUid, nodeMap, state), [selectedUid, nodeMap, state]);
+  const relatedKeys = useMemo(() => buildRelatedSet(selectedPackageKey, state?.packages ?? [], state), [selectedPackageKey, state]);
 
   function clampSidebarWidth(width: number) {
     const viewportLimitedMax = window.innerWidth - DETAILS_PANEL_WIDTH - GRAPH_PANEL_MIN_WIDTH - SIDEBAR_RESIZER_WIDTH;
@@ -271,6 +268,7 @@ export default function App() {
 
   const hasScan = Boolean(state?.nodes.length);
   const workspaceStyle = { '--sidebar-width': `${sidebarWidth}px` } as CSSProperties;
+  const isVirtualSelected = selectedPackageKey === VIRTUAL_SMAPI_UID;
 
   return (
     <div className="app-shell">
@@ -315,9 +313,7 @@ export default function App() {
                   item={item}
                   nodeMap={nodeMap}
                   selected={item.top_key === selectedPackageKey}
-                  selectedUid={selectedUid}
-                  onSelectPackage={() => selectPackage(item.top_key, item.node_uids[0] ?? null)}
-                  onSelectComponent={(uid) => selectNode(uid)}
+                  onSelectPackage={() => selectPackage(item.top_key)}
                 />
               ))
             ) : (
@@ -346,7 +342,7 @@ export default function App() {
           <div className="graph-toolbar">
             <div>
               <strong>依赖路线图</strong>
-              <span>{state?.layout?.route?.match_uids.length ?? 0} / {state?.nodes.length ?? 0}</span>
+              <span>{state?.layout?.package_route?.match_keys.length ?? 0} / {state?.packages.length ?? 0}</span>
             </div>
             <div className="toolbar-actions">
               <IconButton title="重置视图" onClick={resetGraph}>
@@ -356,27 +352,26 @@ export default function App() {
           </div>
           <GraphView
             state={state}
-            nodeMap={nodeMap}
+            packageMap={packageMap}
             rectMap={rectMap}
-            selectedUid={selectedUid}
+            selectedKey={selectedPackageKey}
             selectionRequest={selectionRequest}
-            relatedUids={relatedUids}
+            relatedKeys={relatedKeys}
             zoom={zoom}
             pan={pan}
             dragRef={dragRef}
             setZoom={setZoom}
             setPan={setPan}
-            selectUid={selectNode}
-            clearSelection={clearNodeSelection}
+            selectPackage={selectPackage}
+            clearSelection={clearSelection}
           />
         </section>
 
         <aside className="details-panel">
           <DetailsPanel
             state={state}
-            node={selectedNode}
-            selectedUid={selectedUid}
-            selectedPackage={selectedPackage}
+            selectedPackage={isVirtualSelected ? null : selectedPackage}
+            packages={state?.packages ?? []}
             nodeMap={nodeMap}
             onDisable={previewDisable}
             onEnable={previewEnable}

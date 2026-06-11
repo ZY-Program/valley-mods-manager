@@ -26,18 +26,22 @@ async function importTsModule(sourceRelativePath, outputName) {
   }
 }
 
-function appState({ matchUids = ['Core', 'Child'], packages = [{ top_key: 'CorePack' }, { top_key: 'ChildPack' }] } = {}) {
+function appState({ matchKeys = ['CorePack', 'ChildPack'], packages } = {}) {
+  const pkgs = packages ?? [
+    pkgSummary('CorePack', ['Core'], [], ['ChildPack']),
+    pkgSummary('ChildPack', ['Child'], ['CorePack'], []),
+  ];
   return {
     nodes: [
       node('Core', 'CorePack', [], ['Child']),
       node('Child', 'ChildPack', ['Core'], []),
     ],
-    packages,
+    packages: pkgs,
     layout: {
-      route: {
-        match_uids: matchUids,
-        virtual_uids: ['__virtual_smapi_route_start__'],
-        trunk_roots: ['Core'],
+      package_route: {
+        match_keys: matchKeys,
+        virtual_keys: ['__virtual_smapi_route_start__'],
+        trunk_roots: ['CorePack'],
       },
     },
   };
@@ -57,45 +61,66 @@ function node(uniqueId, topDirKey, dependencies = [], dependents = [], overrides
   };
 }
 
-test('reconcileSelection keeps a visible selected component and syncs its package', async () => {
+function pkgSummary(topKey, nodeUids = [], interUpstream = [], interDownstream = []) {
+  return {
+    top_key: topKey,
+    label: topKey,
+    enabled: true,
+    node_uids: nodeUids,
+    matched_uids: nodeUids,
+    representative_uid: nodeUids[0] ?? null,
+    type_badges: ['DLL'],
+    route_badge: '主干',
+    risk_count: 0,
+    upstream_uids: [],
+    downstream_uids: [],
+    required_issue_refs: [],
+    optional_issue_refs: [],
+    layer: 0,
+    inter_upstream_keys: interUpstream,
+    inter_downstream_keys: interDownstream,
+  };
+}
+
+test('reconcileSelection keeps a visible selected package', async () => {
   const { reconcileSelection } = await importTsModule('src/hooks/useSelection.ts', 'useSelection.mjs');
 
-  const next = reconcileSelection({ packageKey: 'StalePack', uid: 'Child' }, appState());
+  const next = reconcileSelection({ packageKey: 'ChildPack' }, appState());
 
-  assert.deepEqual(next, { packageKey: 'ChildPack', uid: 'Child' });
+  assert.deepEqual(next, { packageKey: 'ChildPack' });
 });
 
-test('reconcileSelection falls back to the package when selected component is filtered out', async () => {
+test('reconcileSelection clears selection when package is filtered out', async () => {
   const { reconcileSelection } = await importTsModule('src/hooks/useSelection.ts', 'useSelection.mjs');
 
   const next = reconcileSelection(
-    { packageKey: 'ChildPack', uid: 'Child' },
-    appState({ matchUids: ['Core'], packages: [{ top_key: 'ChildPack' }] }),
+    { packageKey: 'ChildPack' },
+    appState({ matchKeys: ['CorePack'], packages: [pkgSummary('CorePack', ['Core'])] }),
   );
 
-  assert.deepEqual(next, { packageKey: 'ChildPack', uid: null });
+  assert.deepEqual(next, { packageKey: null });
 });
 
-test('buildRelatedSet includes recursive upstream, downstream, and virtual route start', async () => {
+test('buildRelatedSet includes recursive upstream and downstream packages', async () => {
   const { buildRelatedSet } = await importTsModule('src/graphPresentation.ts', 'graphPresentation.mjs');
   const state = appState();
-  const nodeMap = new Map(state.nodes.map((item) => [item.unique_id, item]));
+  const packages = state.packages;
 
-  const related = buildRelatedSet('Child', nodeMap, state);
+  const related = buildRelatedSet('ChildPack', packages, state);
 
-  assert.deepEqual([...related].sort(), ['Child', 'Core', '__virtual_smapi_route_start__'].sort());
+  assert.deepEqual([...related].sort(), ['ChildPack', 'CorePack', '__virtual_smapi_route_start__'].sort());
 });
 
 test('edgeTone reflects disabled and risk states before leaf coloring', async () => {
   const { edgeTone } = await importTsModule('src/graphPresentation.ts', 'graphPresentation.mjs');
-  const nodeMap = new Map([
-    ['Core', node('Core', 'CorePack')],
-    ['Disabled', node('Disabled', 'DisabledPack', [], [], { enabled: false })],
-    ['Risk', node('Risk', 'RiskPack', [], [], { missing_required: ['Missing.Required'] })],
-    ['Leaf', node('Leaf', 'LeafPack')],
+  const packageMap = new Map([
+    ['CorePack', pkgSummary('CorePack', ['Core'])],
+    ['DisabledPack', { ...pkgSummary('DisabledPack', ['Disabled']), enabled: false }],
+    ['RiskPack', { ...pkgSummary('RiskPack', ['Risk']), risk_count: 1 }],
+    ['LeafPack', pkgSummary('LeafPack', ['Leaf'])],
   ]);
 
-  assert.equal(edgeTone({ source_uid: 'Core', target_uid: 'Disabled' }, nodeMap), 'gray');
-  assert.equal(edgeTone({ source_uid: 'Core', target_uid: 'Risk' }, nodeMap), 'red');
-  assert.equal(edgeTone({ source_uid: 'Core', target_uid: 'Leaf' }, nodeMap), 'blue');
+  assert.equal(edgeTone({ source_key: 'CorePack', target_key: 'DisabledPack', required: true, kind: 'branch' }, packageMap), 'gray');
+  assert.equal(edgeTone({ source_key: 'CorePack', target_key: 'RiskPack', required: true, kind: 'branch' }, packageMap), 'red');
+  assert.equal(edgeTone({ source_key: 'CorePack', target_key: 'LeafPack', required: true, kind: 'branch' }, packageMap), 'blue');
 });

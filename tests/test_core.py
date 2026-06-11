@@ -504,7 +504,7 @@ class WebApiTests(unittest.TestCase):
             self.assertEqual(state["game_path"], str(game_root))
             self.assertEqual(state["summary"]["manifest_count"], 2)
             self.assertEqual(len(state["nodes"]), 2)
-            self.assertTrue(state["layout"]["route"]["edges"])
+            self.assertTrue(state["layout"]["package_route"]["edges"])
             self.assertTrue(any(package["top_key"] == "Core" for package in state["packages"]))
             for old_method in (
                 "get_initial_state",

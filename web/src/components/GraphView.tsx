@@ -1,35 +1,35 @@
 import { useEffect, useRef, useState, type MutableRefObject, type PointerEvent, type WheelEvent } from 'react';
 import { centerPanForRect } from '../graphViewport';
-import { EDGE_NODE_CLEARANCE, edgeColor, edgeTone } from '../graphPresentation';
-import type { AppState, GraphRect, ModNode, RouteEdge } from '../types';
+import { EDGE_NODE_CLEARANCE, edgeColor, edgeTone, VIRTUAL_SMAPI_UID } from '../graphPresentation';
+import type { AppState, GraphRect, PackageRouteEdge, PackageSummary } from '../types';
 
 export function GraphView({
   state,
-  nodeMap,
+  packageMap,
   rectMap,
-  selectedUid,
+  selectedKey,
   selectionRequest,
-  relatedUids,
+  relatedKeys,
   zoom,
   pan,
   dragRef,
   setZoom,
   setPan,
-  selectUid,
+  selectPackage,
   clearSelection
 }: {
   state: AppState | null;
-  nodeMap: Map<string, ModNode>;
+  packageMap: Map<string, PackageSummary>;
   rectMap: Map<string, GraphRect>;
-  selectedUid: string | null;
+  selectedKey: string | null;
   selectionRequest: number;
-  relatedUids: Set<string>;
+  relatedKeys: Set<string>;
   zoom: number;
   pan: { x: number; y: number };
   dragRef: MutableRefObject<{ x: number; y: number } | null>;
   setZoom: (zoom: number) => void;
   setPan: (pan: { x: number; y: number }) => void;
-  selectUid: (uid: string) => void;
+  selectPackage: (key: string) => void;
   clearSelection: () => void;
 }) {
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -37,18 +37,18 @@ export function GraphView({
   const pointerRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [smoothPan, setSmoothPan] = useState(false);
   const layout = state?.layout;
-  const route = layout?.route;
-  const matchSet = new Set(route?.match_uids ?? []);
+  const route = layout?.package_route;
+  const matchSet = new Set(route?.match_keys ?? []);
   const matchActive = Boolean((state?.search ?? '').trim() || (state?.status_filter ?? '全部') !== '全部');
-  const virtualUids = new Set(route?.virtual_uids ?? []);
+  const virtualKeys = new Set(route?.virtual_keys ?? []);
 
   useEffect(() => {
     latestZoom.current = zoom;
   }, [zoom]);
 
   useEffect(() => {
-    if (!selectedUid) return;
-    const selectedRect = rectMap.get(selectedUid);
+    if (!selectedKey) return;
+    const selectedRect = rectMap.get(selectedKey);
     const svg = svgRef.current;
     if (!selectedRect || !svg) return;
 
@@ -57,7 +57,7 @@ export function GraphView({
 
     setSmoothPan(true);
     setPan(centerPanForRect(selectedRect, viewport, latestZoom.current));
-  }, [selectedUid, selectionRequest, rectMap, setPan]);
+  }, [selectedKey, selectionRequest, rectMap, setPan]);
 
   if (!layout || !route) {
     return <div className="graph-empty">尚未扫描游戏目录。</div>;
@@ -93,11 +93,11 @@ export function GraphView({
     });
   }
 
-  function nodeOpacity(uid: string) {
-    if (uid === selectedUid) return 1;
-    const isVirtual = virtualUids.has(uid);
-    const matched = isVirtual || !matchActive || matchSet.has(uid);
-    const related = !selectedUid || relatedUids.has(uid);
+  function packageOpacity(key: string) {
+    if (key === selectedKey) return 1;
+    const isVirtual = virtualKeys.has(key);
+    const matched = isVirtual || !matchActive || matchSet.has(key);
+    const related = !selectedKey || relatedKeys.has(key);
     return matched && related ? 1 : matched ? 0.46 : 0.18;
   }
 
@@ -151,32 +151,32 @@ export function GraphView({
         </g>
         {route.edges.map((edge, index) => (
           <GraphEdge
-            key={`${edge.source_uid}-${edge.target_uid}-${index}`}
+            key={`${edge.source_key}-${edge.target_key}-${index}`}
             edge={edge}
             rectMap={rectMap}
-            nodeMap={nodeMap}
-            emphasized={Boolean(selectedUid) && relatedUids.has(edge.source_uid) && relatedUids.has(edge.target_uid)}
-            dimmed={Boolean(selectedUid) && !(relatedUids.has(edge.source_uid) && relatedUids.has(edge.target_uid))}
+            packageMap={packageMap}
+            emphasized={Boolean(selectedKey) && relatedKeys.has(edge.source_key) && relatedKeys.has(edge.target_key)}
+            dimmed={Boolean(selectedKey) && !(relatedKeys.has(edge.source_key) && relatedKeys.has(edge.target_key))}
           />
         ))}
         {layout.rects
           .slice()
           .sort((left, right) => left.x - right.x || left.y - right.y)
           .map((rect) => {
-            const node = nodeMap.get(rect.uid);
-            const isVirtual = virtualUids.has(rect.uid);
-            if (!node && !isVirtual) return null;
+            const pkg = packageMap.get(rect.uid);
+            const isVirtual = virtualKeys.has(rect.uid);
+            if (!pkg && !isVirtual) return null;
             return (
-              <GraphNode
+              <PackageNode
                 key={rect.uid}
                 rect={rect}
-                node={node}
+                pkg={pkg}
                 label={route.labels[rect.uid] ?? rect.uid}
                 role={route.roles[rect.uid] ?? 'virtual'}
-                selected={selectedUid === rect.uid}
-                opacity={nodeOpacity(rect.uid)}
+                selected={selectedKey === rect.uid}
+                opacity={packageOpacity(rect.uid)}
                 virtual={isVirtual}
-                onSelect={() => selectUid(rect.uid)}
+                onSelect={() => selectPackage(rect.uid)}
               />
             );
           })}
@@ -188,25 +188,25 @@ export function GraphView({
 function GraphEdge({
   edge,
   rectMap,
-  nodeMap,
+  packageMap,
   emphasized,
   dimmed
 }: {
-  edge: RouteEdge;
+  edge: PackageRouteEdge;
   rectMap: Map<string, GraphRect>;
-  nodeMap: Map<string, ModNode>;
+  packageMap: Map<string, PackageSummary>;
   emphasized: boolean;
   dimmed: boolean;
 }) {
-  const sourceRect = rectMap.get(edge.source_uid);
-  const targetRect = rectMap.get(edge.target_uid);
+  const sourceRect = rectMap.get(edge.source_key);
+  const targetRect = rectMap.get(edge.target_key);
   if (!sourceRect || !targetRect) return null;
   const direction = targetRect.center_x >= sourceRect.center_x ? 1 : -1;
   const startX = sourceRect.center_x + direction * EDGE_NODE_CLEARANCE;
   const startY = sourceRect.center_y;
   const endX = targetRect.center_x - direction * EDGE_NODE_CLEARANCE;
   const endY = targetRect.center_y;
-  const tone = edgeTone(edge, nodeMap);
+  const tone = edgeTone(edge, packageMap);
   const color = edgeColor(tone);
   const marker = `url(#arrow-${tone})`;
   const opacity = dimmed ? 0.14 : emphasized ? 0.9 : 0.62;
@@ -226,9 +226,9 @@ function GraphEdge({
   );
 }
 
-function GraphNode({
+function PackageNode({
   rect,
-  node,
+  pkg,
   label,
   role,
   selected,
@@ -237,7 +237,7 @@ function GraphNode({
   onSelect
 }: {
   rect: GraphRect;
-  node?: ModNode;
+  pkg?: PackageSummary;
   label: string;
   role: string;
   selected: boolean;
@@ -245,9 +245,10 @@ function GraphNode({
   virtual: boolean;
   onSelect: () => void;
 }) {
-  const risk = Boolean(node?.missing_required.length || node?.disabled_required.length);
-  const disabled = node ? !node.enabled : false;
-  const leaf = Boolean(node && node.dependents.length === 0);
+  const risk = Boolean(pkg && pkg.risk_count > 0);
+  const disabled = pkg ? !pkg.enabled : false;
+  const leaf = Boolean(pkg && pkg.inter_downstream_keys.length === 0);
+  const componentCount = pkg?.node_uids.length ?? 0;
   const classes = ['graph-node', role, leaf ? 'leaf' : '', selected ? 'selected' : '', risk ? 'risk' : '', disabled ? 'disabled' : '', virtual ? 'virtual' : '']
     .filter(Boolean)
     .join(' ');
@@ -261,7 +262,11 @@ function GraphNode({
       <text x={rect.center_x + 28} y={rect.center_y + 5}>
         {label}
       </text>
-      {risk ? <text className="risk-mark" x={rect.center_x - 4} y={rect.center_y + 5}>!</text> : null}
+      {risk ? (
+        <text className="risk-mark" x={rect.center_x - 4} y={rect.center_y + 5}>!</text>
+      ) : componentCount > 1 ? (
+        <text className="node-count" x={rect.center_x} y={rect.center_y + 5} textAnchor="middle">{componentCount}</text>
+      ) : null}
     </g>
   );
 }

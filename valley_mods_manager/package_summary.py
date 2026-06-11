@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .graph_layout import RouteGraphInfo
+from .graph_layout import PackageRouteGraphInfo, RouteGraphInfo, _dependency_layer_map
 from .models import ModNode, ScanResult
 
 
@@ -37,14 +37,19 @@ class PackageSummary:
     downstream_uids: frozenset[str]
     required_issue_refs: tuple[str, ...]
     optional_issue_refs: tuple[str, ...]
+    layer: int = 0
+    inter_upstream_keys: frozenset[str] = frozenset()
+    inter_downstream_keys: frozenset[str] = frozenset()
 
 
 def build_package_summaries(
     scan: ScanResult,
     route: RouteGraphInfo | None,
     match_uids: set[str] | frozenset[str] | None = None,
+    pkg_route: PackageRouteGraphInfo | None = None,
 ) -> tuple[PackageSummary, ...]:
     matches = set(match_uids) if match_uids is not None else set(scan.nodes)
+    node_layers = _dependency_layer_map(scan, include_optional=True)
     summaries: list[PackageSummary] = []
     for top_key in sorted(scan.top_dirs, key=str.lower):
         top_state = scan.top_dirs[top_key]
@@ -75,6 +80,13 @@ def build_package_summaries(
             for uid in node.dependents
             if uid in scan.nodes and uid not in node_uid_set
         )
+        inter_upstream_keys = frozenset(
+            scan.nodes[uid].top_dir_key for uid in upstream_uids if uid in scan.nodes
+        )
+        inter_downstream_keys = frozenset(
+            scan.nodes[uid].top_dir_key for uid in downstream_uids if uid in scan.nodes
+        )
+        pkg_layer = max(node_layers.get(uid, 0) for uid in node_uids)
         required_issue_refs = tuple(
             sorted({ref for node in nodes for ref in (*node.missing_required, *node.disabled_required)}, key=str.lower)
         )
@@ -90,12 +102,15 @@ def build_package_summaries(
                 matched_uids=matched_uids,
                 representative_uid=choose_package_representative(scan, route, node_uids),
                 type_badges=_package_type_badges(nodes),
-                route_badge=_package_route_badge(scan, route, node_uids),
+                route_badge=_package_route_badge(scan, route, node_uids, pkg_route, top_key),
                 risk_count=sum(1 for node in nodes if _is_risk_node(node)),
                 upstream_uids=upstream_uids,
                 downstream_uids=downstream_uids,
                 required_issue_refs=required_issue_refs,
                 optional_issue_refs=optional_issue_refs,
+                layer=pkg_layer,
+                inter_upstream_keys=inter_upstream_keys,
+                inter_downstream_keys=inter_downstream_keys,
             )
         )
     return tuple(summaries)
@@ -142,9 +157,17 @@ def _package_type_badges(nodes: list[ModNode]) -> tuple[str, ...]:
     return tuple(badges)
 
 
-def _package_route_badge(scan: ScanResult, route: RouteGraphInfo | None, node_uids: tuple[str, ...]) -> str:
+def _package_route_badge(
+    scan: ScanResult,
+    route: RouteGraphInfo | None,
+    node_uids: tuple[str, ...],
+    pkg_route: PackageRouteGraphInfo | None = None,
+    top_key: str | None = None,
+) -> str:
     if any(_is_risk_node(scan.nodes[uid]) for uid in node_uids):
         return PACKAGE_ROLE_LABELS["risk"]
+    if pkg_route and top_key and top_key in pkg_route.roles:
+        return PACKAGE_ROLE_LABELS.get(pkg_route.roles[top_key], PACKAGE_ROLE_LABELS["branch"])
     roles = route.roles if route else {}
     best_role = min(
         (roles.get(uid, "branch") for uid in node_uids),

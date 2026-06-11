@@ -722,6 +722,13 @@ select:focus {
   stroke-width: 2px;
 }
 
+.graph-node .node-count {
+  fill: #9fb0c2;
+  font-size: 12px;
+  font-weight: 600;
+  stroke-width: 0;
+}
+
 .details-panel {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
@@ -852,6 +859,46 @@ select:focus {
   border-color: #714047;
   background: #3b252a;
   color: #f3b1b1;
+}
+
+.issue-list .component-drilldown {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 1px solid #313a43;
+  border-radius: 5px;
+  background: #22282f;
+  padding: 6px 8px;
+  color: #ccd6e0;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.issue-list .component-drilldown:hover {
+  border-color: #57738f;
+  background: #2c3540;
+}
+
+.back-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 4px 8px;
+  border: 1px solid #313a43;
+  border-radius: 5px;
+  background: #22282f;
+  color: #9fb0c2;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.back-button:hover {
+  border-color: #57738f;
+  background: #2c3540;
+  color: #ccd6e0;
 }
 
 .profiles {

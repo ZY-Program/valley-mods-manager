@@ -55,6 +55,9 @@ export type PackageSummary = {
   downstream_uids: string[];
   required_issue_refs: string[];
   optional_issue_refs: string[];
+  layer: number;
+  inter_upstream_keys: string[];
+  inter_downstream_keys: string[];
 };
 
 export type GraphRect = {
@@ -89,12 +92,35 @@ export type RouteInfo = {
   groups: Record<string, string[]>;
 };
 
+export type PackageRouteEdge = {
+  source_key: string;
+  target_key: string;
+  required: boolean;
+  kind: string;
+};
+
+export type PackageRouteInfo = {
+  edges: PackageRouteEdge[];
+  labels: Record<string, string>;
+  roles: Record<string, string>;
+  trunk_keys: string[];
+  trunk_roots: string[];
+  branch_keys: string[];
+  optional_keys: string[];
+  orphan_keys: string[];
+  risk_keys: string[];
+  virtual_keys: string[];
+  match_keys: string[];
+  groups: Record<string, string[]>;
+};
+
 export type Layout = {
   width: number;
   height: number;
   mode: string;
   rects: GraphRect[];
   route: RouteInfo | null;
+  package_route: PackageRouteInfo | null;
 };
 
 export type Profile = {

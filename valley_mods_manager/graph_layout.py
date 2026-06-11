@@ -26,6 +26,15 @@ ROUTE_GROUP_ORDER = ("trunk", "branch", "optional", "orphan", "risk")
 VIRTUAL_SMAPI_UID = "__virtual_smapi_route_start__"
 VIRTUAL_SMAPI_LABEL = "SMAPI"
 
+PKG_ROUTE_LEFT_PAD = 120.0
+PKG_ROUTE_TOP_PAD = 132.0
+PKG_ROUTE_MAIN_Y = 285.0
+PKG_ROUTE_X_GAP = 340.0
+PKG_ROUTE_TRACK_GAP = 110.0
+PKG_ROUTE_ORPHAN_GAP = 360.0
+PKG_ROUTE_NODE_HITBOX = 64.0
+PKG_ROUTE_LABEL_WIDTH = 220.0
+
 
 @dataclass(frozen=True)
 class GraphRect:
@@ -103,6 +112,30 @@ class RouteGraphInfo:
     groups: dict[str, tuple[str, ...]]
 
 
+@dataclass(frozen=True)
+class PackageRouteEdge:
+    source_key: str
+    target_key: str
+    required: bool
+    kind: str
+
+
+@dataclass(frozen=True)
+class PackageRouteGraphInfo:
+    edges: tuple[PackageRouteEdge, ...]
+    labels: dict[str, str]
+    roles: dict[str, str]
+    trunk_keys: frozenset[str]
+    trunk_roots: tuple[str, ...]
+    branch_keys: frozenset[str]
+    optional_keys: frozenset[str]
+    orphan_keys: frozenset[str]
+    risk_keys: frozenset[str]
+    virtual_keys: frozenset[str]
+    match_keys: frozenset[str]
+    groups: dict[str, tuple[str, ...]]
+
+
 @dataclass
 class GraphLayout:
     rects: dict[str, GraphRect]
@@ -111,6 +144,7 @@ class GraphLayout:
     mode: str = "overview"
     focus: FocusGraphInfo | None = None
     route: RouteGraphInfo | None = None
+    package_route: PackageRouteGraphInfo | None = None
 
     def hit_test(self, screen_x: float, screen_y: float, transform: ViewTransform) -> str | None:
         world_x, world_y = transform.screen_to_world(screen_x, screen_y)
@@ -578,3 +612,332 @@ def matching_nodes(scan: ScanResult, search: str = "", status_filter: str = "全
 
 def _node_sort_key(node: ModNode) -> tuple[int, str, str, str]:
     return (node.layer, node.top_dir_key.lower(), node.name.lower(), node.unique_id.lower())
+
+
+def _package_sort_key(key: str, layer_map: dict[str, int], influence: dict[str, int]) -> tuple[int, int, str]:
+    return (layer_map.get(key, 0), -influence.get(key, 0), key.lower())
+
+
+def _pkg_route_track_y(row: int) -> float:
+    if row == 0:
+        return PKG_ROUTE_MAIN_Y
+    magnitude = (row + 1) // 2
+    direction = -1 if row % 2 else 1
+    return PKG_ROUTE_MAIN_Y + direction * magnitude * PKG_ROUTE_TRACK_GAP
+
+
+def _pkg_station_rect(uid: str, center_x: float, center_y: float) -> GraphRect:
+    size = PKG_ROUTE_NODE_HITBOX
+    return GraphRect(uid=uid, x=center_x - size / 2, y=center_y - size / 2, width=size, height=size)
+
+
+def _shift_pkg_route_into_view(rects: dict[str, GraphRect]) -> dict[str, GraphRect]:
+    if not rects:
+        return rects
+    min_y = min(rect.y for rect in rects.values())
+    if min_y >= PKG_ROUTE_TOP_PAD:
+        return rects
+    dy = PKG_ROUTE_TOP_PAD - min_y
+    return {
+        uid: GraphRect(uid=rect.uid, x=rect.x, y=rect.y + dy, width=rect.width, height=rect.height)
+        for uid, rect in rects.items()
+    }
+
+
+def _build_inter_package_edges(scan: ScanResult) -> list[PackageRouteEdge]:
+    edge_map: dict[tuple[str, str], PackageRouteEdge] = {}
+    for node in scan.nodes.values():
+        src_key = node.top_dir_key
+        for dep in node.dependencies:
+            if dep.unique_id not in scan.nodes:
+                continue
+            dep_node = scan.nodes[dep.unique_id]
+            tgt_key = dep_node.top_dir_key
+            if src_key == tgt_key:
+                continue
+            pair = (tgt_key, src_key)
+            existing = edge_map.get(pair)
+            if existing:
+                if dep.required and not existing.required:
+                    edge_map[pair] = PackageRouteEdge(
+                        source_key=tgt_key,
+                        target_key=src_key,
+                        required=True,
+                        kind=existing.kind,
+                    )
+            else:
+                edge_map[pair] = PackageRouteEdge(
+                    source_key=tgt_key,
+                    target_key=src_key,
+                    required=dep.required,
+                    kind="secondary",
+                )
+    return list(edge_map.values())
+
+
+def _build_package_adjacency(edges: list[PackageRouteEdge]) -> dict[str, set[str]]:
+    adj: dict[str, set[str]] = {}
+    for edge in edges:
+        adj.setdefault(edge.source_key, set()).add(edge.target_key)
+    return adj
+
+
+def _build_package_required_dependents(edges: list[PackageRouteEdge]) -> dict[str, set[str]]:
+    result: dict[str, set[str]] = {}
+    for edge in edges:
+        if edge.required:
+            result.setdefault(edge.source_key, set()).add(edge.target_key)
+    return result
+
+
+def _recursive_package_dependents(required_map: dict[str, set[str]], key: str) -> set[str]:
+    result: set[str] = set()
+    stack = list(required_map.get(key, ()))
+    while stack:
+        current = stack.pop()
+        if current in result:
+            continue
+        result.add(current)
+        stack.extend(required_map.get(current, ()))
+    return result
+
+
+def _package_layer_map(scan: ScanResult) -> dict[str, int]:
+    node_layers = _dependency_layer_map(scan, include_optional=True)
+    pkg_layers: dict[str, int] = {}
+    for uid, node in scan.nodes.items():
+        key = node.top_dir_key
+        pkg_layers[key] = max(pkg_layers.get(key, 0), node_layers.get(uid, 0))
+    return pkg_layers
+
+
+def _is_pkg_route_orphan(key: str, scan: ScanResult, adj: dict[str, set[str]], reverse_adj: dict[str, set[str]]) -> bool:
+    has_upstream = bool(adj.get(key))
+    has_downstream = bool(reverse_adj.get(key))
+    nodes = [scan.nodes[uid] for uid in scan.top_dirs[key].node_ids if uid in scan.nodes]
+    has_risk = any(n.missing_required or n.disabled_required for n in nodes)
+    return not has_upstream and not has_downstream and not has_risk
+
+
+def _main_pkg_trunk_path(
+    required_dependents: dict[str, set[str]],
+    influence: dict[str, int],
+    trunk_roots: tuple[str, ...],
+) -> tuple[str, ...]:
+    if not trunk_roots:
+        return tuple()
+    path = [trunk_roots[0]]
+    seen = set(path)
+    current = trunk_roots[0]
+    while True:
+        candidates = [k for k in required_dependents.get(current, ()) if k not in seen]
+        if not candidates:
+            break
+        candidates.sort(key=lambda k: (-influence[k], k.lower()))
+        current = candidates[0]
+        path.append(current)
+        seen.add(current)
+    return tuple(path)
+
+
+def build_package_route_graph_layout(
+    scan: ScanResult,
+    match_uids: Iterable[str] | None = None,
+) -> GraphLayout:
+    matched_uids = set(match_uids) if match_uids is not None else set(scan.nodes)
+    matched_keys = frozenset(
+        scan.nodes[uid].top_dir_key for uid in matched_uids if uid in scan.nodes
+    )
+
+    inter_edges = _build_inter_package_edges(scan)
+    adj = _build_package_adjacency(inter_edges)
+    reverse_adj: dict[str, set[str]] = {}
+    for edge in inter_edges:
+        reverse_adj.setdefault(edge.target_key, set()).add(edge.source_key)
+
+    pkg_layers = _package_layer_map(scan)
+    required_dependents = _build_package_required_dependents(inter_edges)
+    influence = {
+        key: len(_recursive_package_dependents(required_dependents, key))
+        for key in scan.top_dirs
+    }
+
+    orphan_keys = frozenset(
+        key for key in scan.top_dirs if _is_pkg_route_orphan(key, scan, adj, reverse_adj)
+    )
+    risk_keys = frozenset(
+        key
+        for key, top_state in scan.top_dirs.items()
+        if any(
+            scan.nodes[uid].missing_required or scan.nodes[uid].disabled_required
+            for uid in top_state.node_ids
+            if uid in scan.nodes
+        )
+    )
+    trunk_roots = tuple(
+        sorted(
+            (
+                key
+                for key in scan.top_dirs
+                if key not in orphan_keys
+                and not adj.get(key)
+                and influence.get(key, 0) > 0
+            ),
+            key=lambda k: (-influence.get(k, 0), k.lower()),
+        )
+    )
+    trunk_path = _main_pkg_trunk_path(required_dependents, influence, trunk_roots)
+    trunk_edges_set = set(zip(trunk_path, trunk_path[1:]))
+    trunk_keys = frozenset(trunk_path)
+
+    virtual_keys = frozenset({VIRTUAL_SMAPI_UID}) if _should_add_virtual_smapi_start(scan, trunk_roots) else frozenset()
+    layer_offset = 1 if virtual_keys else 0
+
+    labels: dict[str, str] = {}
+    for key in scan.top_dirs:
+        top_state = scan.top_dirs[key]
+        labels[key] = top_state.actual_name or key
+    if virtual_keys:
+        labels[VIRTUAL_SMAPI_UID] = VIRTUAL_SMAPI_LABEL
+
+    optional_keys_set: set[str] = set()
+    edges: list[PackageRouteEdge] = []
+    if virtual_keys:
+        for root_key in trunk_roots:
+            edges.append(
+                PackageRouteEdge(
+                    source_key=VIRTUAL_SMAPI_UID,
+                    target_key=root_key,
+                    required=True,
+                    kind="main" if root_key == trunk_roots[0] else "branch",
+                )
+            )
+
+    for edge in inter_edges:
+        src, tgt = edge.source_key, edge.target_key
+        if not edge.required:
+            kind = "optional"
+            optional_keys_set.update({src, tgt})
+        elif (src, tgt) in trunk_edges_set:
+            kind = "main"
+        elif src in trunk_keys or tgt in trunk_keys:
+            kind = "branch"
+        else:
+            kind = "secondary"
+        edges.append(
+            PackageRouteEdge(
+                source_key=src,
+                target_key=tgt,
+                required=edge.required,
+                kind=kind,
+            )
+        )
+
+    route_keys = [key for key in scan.top_dirs if key not in orphan_keys]
+    route_layers: dict[int, list[str]] = {}
+    for key in route_keys:
+        route_layers.setdefault(pkg_layers.get(key, 0), []).append(key)
+
+    rects: dict[str, GraphRect] = {}
+    if virtual_keys:
+        rects[VIRTUAL_SMAPI_UID] = _pkg_station_rect(VIRTUAL_SMAPI_UID, PKG_ROUTE_LEFT_PAD, PKG_ROUTE_MAIN_Y)
+    for layer, keys in sorted(route_layers.items()):
+        for row, key in enumerate(
+            sorted(keys, key=lambda k: _package_sort_key(k, pkg_layers, influence))
+        ):
+            center_x = PKG_ROUTE_LEFT_PAD + (layer + layer_offset) * PKG_ROUTE_X_GAP
+            center_y = _pkg_route_track_y(row)
+            rects[key] = _pkg_station_rect(key, center_x, center_y)
+
+    max_layer = max(route_layers, default=0)
+    orphan_x = PKG_ROUTE_LEFT_PAD + (max_layer + layer_offset + 1) * PKG_ROUTE_X_GAP + PKG_ROUTE_ORPHAN_GAP
+    for row, key in enumerate(sorted(orphan_keys, key=lambda k: k.lower())):
+        rects[key] = _pkg_station_rect(key, orphan_x, PKG_ROUTE_TOP_PAD + row * PKG_ROUTE_TRACK_GAP)
+
+    rects = _shift_pkg_route_into_view(rects)
+    max_x = max((rect.center_x + PKG_ROUTE_LABEL_WIDTH for rect in rects.values()), default=PKG_ROUTE_LEFT_PAD)
+    max_y = max((rect.bottom for rect in rects.values()), default=PKG_ROUTE_TOP_PAD)
+
+    optional_primary = frozenset(optional_keys_set - trunk_keys - orphan_keys)
+    branch_keys = frozenset(set(route_keys) - trunk_keys - optional_primary)
+
+    roles: dict[str, str] = {}
+    for key in scan.top_dirs:
+        if key in orphan_keys:
+            roles[key] = "orphan"
+        elif key in trunk_keys:
+            roles[key] = "trunk"
+        elif key in optional_primary:
+            roles[key] = "optional"
+        else:
+            roles[key] = "branch"
+
+    def _sort_pkg_group(keys: frozenset[str]) -> tuple[str, ...]:
+        return tuple(sorted(keys, key=lambda k: _package_sort_key(k, pkg_layers, influence)))
+
+    groups = {
+        "trunk": _sort_pkg_group(trunk_keys),
+        "branch": _sort_pkg_group(branch_keys),
+        "optional": _sort_pkg_group(optional_primary),
+        "orphan": _sort_pkg_group(orphan_keys),
+        "risk": _sort_pkg_group(risk_keys),
+    }
+
+    pkg_route = PackageRouteGraphInfo(
+        edges=tuple(edges),
+        labels=labels,
+        roles=roles,
+        trunk_keys=trunk_keys,
+        trunk_roots=trunk_roots,
+        branch_keys=branch_keys,
+        optional_keys=optional_primary,
+        orphan_keys=orphan_keys,
+        risk_keys=risk_keys,
+        virtual_keys=virtual_keys,
+        match_keys=matched_keys,
+        groups=groups,
+    )
+
+    return GraphLayout(
+        rects=rects,
+        width=max_x + PKG_ROUTE_LEFT_PAD,
+        height=max_y + PKG_ROUTE_TOP_PAD,
+        mode="package_route",
+        package_route=pkg_route,
+    )
+
+
+def package_related_keys(packages: list[dict], selected_key: str | None) -> set[str]:
+    if not selected_key:
+        return set()
+    pkg_map = {p["top_key"]: p for p in packages}
+    related: set[str] = {selected_key}
+
+    def collect_upstream(key: str) -> None:
+        pkg = pkg_map.get(key)
+        if not pkg:
+            return
+        for up_key in pkg.get("inter_upstream_keys", []):
+            if up_key in related:
+                continue
+            related.add(up_key)
+            collect_upstream(up_key)
+
+    def collect_downstream(key: str) -> None:
+        pkg = pkg_map.get(key)
+        if not pkg:
+            return
+        for down_key in pkg.get("inter_downstream_keys", []):
+            if down_key in related:
+                continue
+            related.add(down_key)
+            collect_downstream(down_key)
+
+    collect_upstream(selected_key)
+    collect_downstream(selected_key)
+    return related
+
+
+def matching_packages(scan: ScanResult, search: str = "", status_filter: str = "全部") -> set[str]:
+    matched_uids = matching_nodes(scan, search, status_filter)
+    return {scan.nodes[uid].top_dir_key for uid in matched_uids if uid in scan.nodes}
