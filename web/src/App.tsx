@@ -266,7 +266,7 @@ export default function App() {
     setPan({ x: 24, y: 26 });
   }
 
-  const hasScan = Boolean(state?.nodes.length);
+  const hasScan = Boolean(state?.packages.length);
   const workspaceStyle = { '--sidebar-width': `${sidebarWidth}px` } as CSSProperties;
 
   return (
@@ -341,7 +341,7 @@ export default function App() {
           <div className="graph-toolbar">
             <div>
               <strong>依赖路线图</strong>
-              <span>{state?.layout?.package_route?.match_keys.length ?? 0} / {state?.packages.length ?? 0}</span>
+              <span>{state?.layout?.package_route?.match_keys.length ?? 0} / {state?.total_package_count ?? 0}</span>
             </div>
             <div className="toolbar-actions">
               <IconButton title="重置视图" onClick={resetGraph}>

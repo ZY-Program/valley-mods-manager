@@ -136,6 +136,7 @@ export type AppState = {
   top_dirs: TopDir[];
   packages: PackageSummary[];
   layout: Layout | null;
+  total_package_count: number;
   profiles: Profile[];
   parse_errors: ParseError[];
 };

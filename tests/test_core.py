@@ -486,8 +486,8 @@ class PackageSummaryTests(unittest.TestCase):
             bundle = next(summary for summary in summaries if summary.top_key == "Bundle")
 
             self.assertEqual(bundle.representative_uid, "Example.BundleCore")
-            self.assertEqual(bundle.route_badge, "支线")
-            self.assertEqual(pkg_layout.package_route.roles.get("Bundle"), "branch")
+            self.assertEqual(bundle.route_badge, "主干")
+            self.assertEqual(pkg_layout.package_route.roles.get("Bundle"), "trunk")
 
     def test_package_route_badge_uses_pkg_route_roles_when_available(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -505,7 +505,7 @@ class PackageSummaryTests(unittest.TestCase):
             child_summary = next(s for s in summaries if s.top_key == "Child")
             standalone_summary = next(s for s in summaries if s.top_key == "Standalone")
 
-            self.assertEqual(pkg_layout.package_route.roles.get("Core"), "branch")
+            self.assertEqual(pkg_layout.package_route.roles.get("Core"), "trunk")
             self.assertEqual(pkg_layout.package_route.roles.get("Standalone"), "orphan")
             self.assertEqual(standalone_summary.route_badge, "独立")
             self.assertNotEqual(core_summary.route_badge, "风险节点")

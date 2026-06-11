@@ -214,7 +214,8 @@ const sampleState: AppState = {
     }
   },
   profiles: [],
-  parse_errors: []
+  parse_errors: [],
+  total_package_count: 5
 };
 
 const mockWireApi: ValleyWireApi = {

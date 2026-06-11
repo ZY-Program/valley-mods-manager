@@ -46,6 +46,7 @@ def build_view_model(
             "top_dirs": [],
             "packages": [],
             "layout": None,
+            "total_package_count": 0,
             "profiles": profiles_dto(profiles),
             "parse_errors": [],
         }
@@ -74,6 +75,7 @@ def build_view_model(
         ],
         "packages": [package_dto(summary) for summary in packages],
         "layout": layout_dto(pkg_layout),
+        "total_package_count": len(scan.top_dirs),
         "profiles": profiles_dto(profiles),
         "parse_errors": [
             {
