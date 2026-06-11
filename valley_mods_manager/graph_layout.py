@@ -712,8 +712,8 @@ def _package_layer_map(scan: ScanResult) -> dict[str, int]:
 
 
 def _is_pkg_route_orphan(key: str, scan: ScanResult, adj: dict[str, set[str]], reverse_adj: dict[str, set[str]]) -> bool:
-    has_upstream = bool(adj.get(key))
-    has_downstream = bool(reverse_adj.get(key))
+    has_downstream = bool(adj.get(key))
+    has_upstream = bool(reverse_adj.get(key))
     nodes = [scan.nodes[uid] for uid in scan.top_dirs[key].node_ids if uid in scan.nodes]
     has_risk = any(n.missing_required or n.disabled_required for n in nodes)
     return not has_upstream and not has_downstream and not has_risk
@@ -757,6 +757,10 @@ def build_package_route_graph_layout(
 
     pkg_layers = _package_layer_map(scan)
     required_dependents = _build_package_required_dependents(inter_edges)
+    required_upstream: dict[str, set[str]] = {}
+    for src, tgts in required_dependents.items():
+        for tgt in tgts:
+            required_upstream.setdefault(tgt, set()).add(src)
     influence = {
         key: len(_recursive_package_dependents(required_dependents, key))
         for key in scan.top_dirs
@@ -780,7 +784,7 @@ def build_package_route_graph_layout(
                 key
                 for key in scan.top_dirs
                 if key not in orphan_keys
-                and not adj.get(key)
+                and not required_upstream.get(key)
                 and influence.get(key, 0) > 0
             ),
             key=lambda k: (-influence.get(k, 0), k.lower()),
