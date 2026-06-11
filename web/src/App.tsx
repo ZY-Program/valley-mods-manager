@@ -16,7 +16,7 @@ import { DetailsPanel } from './components/DetailsPanel';
 import { GraphView } from './components/GraphView';
 import { PackageRow } from './components/PackageList';
 import { buildRelatedSet } from './graphPresentation';
-import { useSelection, VIRTUAL_SMAPI_UID } from './hooks/useSelection';
+import { useSelection } from './hooks/useSelection';
 import type { ActionPlan, ApiResponse, AppState } from './types';
 
 const DEFAULT_SIDEBAR_WIDTH = 350;
@@ -268,7 +268,6 @@ export default function App() {
 
   const hasScan = Boolean(state?.nodes.length);
   const workspaceStyle = { '--sidebar-width': `${sidebarWidth}px` } as CSSProperties;
-  const isVirtualSelected = selectedPackageKey === VIRTUAL_SMAPI_UID;
 
   return (
     <div className="app-shell">
@@ -370,7 +369,8 @@ export default function App() {
         <aside className="details-panel">
           <DetailsPanel
             state={state}
-            selectedPackage={isVirtualSelected ? null : selectedPackage}
+            selectedPackageKey={selectedPackageKey}
+            selectedPackage={selectedPackage}
             packages={state?.packages ?? []}
             nodeMap={nodeMap}
             onDisable={previewDisable}

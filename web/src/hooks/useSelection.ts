@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { VIRTUAL_SMAPI_UID } from '../graphPresentation';
 import type { AppState, PackageSummary } from '../types';
-
-export const VIRTUAL_SMAPI_UID = '__virtual_smapi_route_start__';
 
 export type SelectionState = {
   packageKey: string | null;

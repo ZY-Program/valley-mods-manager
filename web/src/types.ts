@@ -140,8 +140,8 @@ export type Summary = {
   missing_required_count: number;
   missing_optional_count: number;
   disabled_required_count: number;
-  smapi: Record<string, unknown> | null;
-  vortex: Record<string, unknown> | null;
+  smapi: { installed: boolean } | null;
+  vortex: { deployment_method?: string } | null;
 };
 
 export type ParseError = {
