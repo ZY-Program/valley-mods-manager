@@ -93,8 +93,6 @@ function pkgSummary(topKey, nodeUids = [], interUpstream = [], interDownstream =
     type_badges: ['DLL'],
     route_badge: '主干',
     risk_count: 0,
-    upstream_uids: [],
-    downstream_uids: [],
     required_issue_refs: [],
     optional_issue_refs: [],
     layer: 0,
