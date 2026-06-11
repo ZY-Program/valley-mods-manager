@@ -5,6 +5,8 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
+const SOURCE_FILES = ['src/hooks/useSelection.ts', 'src/graphPresentation.ts'];
+
 async function importTsModule(sourceRelativePath, outputName) {
   const sourcePath = path.resolve(sourceRelativePath);
   const source = await readFile(sourcePath, 'utf8');
@@ -17,8 +19,27 @@ async function importTsModule(sourceRelativePath, outputName) {
   const cacheRoot = path.resolve('node_modules/.cache');
   await mkdir(cacheRoot, { recursive: true });
   const tempDir = await mkdtemp(path.join(cacheRoot, 'vmm-ts-test-'));
+
+  for (const rel of SOURCE_FILES) {
+    const abs = path.resolve(rel);
+    const src = await readFile(abs, 'utf8');
+    const out = ts.transpileModule(src, {
+      compilerOptions: {
+        module: ts.ModuleKind.ES2020,
+        target: ts.ScriptTarget.ES2020,
+      },
+    });
+    const outName = rel.replace(/^src\//, '').replace(/\.ts$/, '.mjs');
+    const outFile = path.join(tempDir, outName);
+    await mkdir(path.dirname(outFile), { recursive: true });
+    const rewritten = out.outputText.replace(
+      /from\s+['"](\.\.[\/][^'"]+)['"]/g,
+      (match, p1) => `from '${p1}.mjs'`
+    );
+    await writeFile(outFile, rewritten, 'utf8');
+  }
+
   const outputPath = path.join(tempDir, outputName);
-  await writeFile(outputPath, compiled.outputText, 'utf8');
   try {
     return await import(`${pathToFileURL(outputPath).href}?${Date.now()}`);
   } finally {
@@ -83,7 +104,7 @@ function pkgSummary(topKey, nodeUids = [], interUpstream = [], interDownstream =
 }
 
 test('reconcileSelection keeps a visible selected package', async () => {
-  const { reconcileSelection } = await importTsModule('src/hooks/useSelection.ts', 'useSelection.mjs');
+  const { reconcileSelection } = await importTsModule('src/hooks/useSelection.ts', 'hooks/useSelection.mjs');
 
   const next = reconcileSelection({ packageKey: 'ChildPack' }, appState());
 
@@ -91,7 +112,7 @@ test('reconcileSelection keeps a visible selected package', async () => {
 });
 
 test('reconcileSelection clears selection when package is filtered out', async () => {
-  const { reconcileSelection } = await importTsModule('src/hooks/useSelection.ts', 'useSelection.mjs');
+  const { reconcileSelection } = await importTsModule('src/hooks/useSelection.ts', 'hooks/useSelection.mjs');
 
   const next = reconcileSelection(
     { packageKey: 'ChildPack' },

@@ -7,6 +7,7 @@ import { InfoRows, IssueList, StatusBadge } from './CommonUi';
 
 export function DetailsPanel({
   state,
+  selectedPackageKey,
   selectedPackage,
   packages,
   nodeMap,
@@ -14,6 +15,7 @@ export function DetailsPanel({
   onEnable
 }: {
   state: AppState | null;
+  selectedPackageKey: string | null;
   selectedPackage: PackageSummary | null;
   packages: PackageSummary[];
   nodeMap: Map<string, ModNode>;
@@ -21,13 +23,11 @@ export function DetailsPanel({
   onEnable: () => void;
 }) {
   const [drillDownUid, setDrillDownUid] = useState<string | null>(null);
+  const isVirtual = selectedPackageKey === VIRTUAL_SMAPI_UID;
 
   useEffect(() => {
     setDrillDownUid(null);
   }, [selectedPackage?.top_key]);
-
-  const selectedKey = selectedPackage?.top_key ?? null;
-  const isVirtual = selectedKey === VIRTUAL_SMAPI_UID;
 
   if (isVirtual) {
     const route = state?.layout?.package_route;
@@ -58,7 +58,7 @@ export function DetailsPanel({
         rows={[
           ['组件', String(state?.summary.manifest_count ?? 0)],
           ['顶层模组组', String(state?.summary.top_dir_count ?? 0)],
-          ['SMAPI', state?.summary.smapi && state.summary.smapi.installed ? '已检测到' : '未检测to'],
+          ['SMAPI', state?.summary.smapi && state.summary.smapi.installed ? '已检测到' : '未检测到'],
           ['Vortex', state?.summary.vortex ? '已检测到' : '未检测到']
         ]}
       />
