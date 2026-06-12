@@ -2,14 +2,15 @@ import type { ModNode, PackageSummary } from './types';
 
 export type PackageChipItem = {
   label: string;
+  required: boolean;
+  disabled: boolean;
+  notInstalled: boolean;
 };
 
 export function buildPackageExpansion(item: PackageSummary, nodeMap: Map<string, ModNode>) {
   const packageNodeUids = new Set(item.node_uids);
-  const requiredPackages = new Map<string, PackageChipItem>();
-  const optionalPackages = new Map<string, PackageChipItem>();
-  const affectedPackages = new Map<string, PackageChipItem>();
-  const issueItems = new Map<string, PackageChipItem>();
+  const upstreamMap = new Map<string, PackageChipItem>();
+  const downstreamMap = new Map<string, { label: string; required: boolean }>();
   const componentNodes = item.node_uids
     .map((uid) => nodeMap.get(uid))
     .filter((node): node is ModNode => Boolean(node));
@@ -18,34 +19,52 @@ export function buildPackageExpansion(item: PackageSummary, nodeMap: Map<string,
     for (const dep of node.dependencies) {
       if (packageNodeUids.has(dep.unique_id)) continue;
       const depNode = nodeMap.get(dep.unique_id);
-      if (!depNode || depNode.top_dir_key === item.top_key) continue;
+      if (depNode && depNode.top_dir_key === item.top_key) continue;
 
-      const target = dep.required ? requiredPackages : optionalPackages;
-      target.set(depNode.top_dir_key, {
-        label: depNode.top_dir_actual || depNode.name || dep.unique_id
-      });
+      const key = depNode?.top_dir_key ?? dep.unique_id;
+      const notInstalled = !depNode;
+      const disabled = Boolean(depNode
+        && (node.disabled_required.includes(dep.unique_id)
+          || node.disabled_optional.includes(dep.unique_id)));
+
+      const existing = upstreamMap.get(key);
+      if (existing) {
+        if (dep.required) existing.required = true;
+        if (disabled) existing.disabled = true;
+        if (notInstalled) existing.notInstalled = true;
+      } else {
+        upstreamMap.set(key, {
+          label: dep.unique_id,
+          required: dep.required,
+          disabled,
+          notInstalled
+        });
+      }
     }
 
     for (const dependentUid of node.dependents) {
       if (packageNodeUids.has(dependentUid)) continue;
       const depNode = nodeMap.get(dependentUid);
       if (!depNode || depNode.top_dir_key === item.top_key) continue;
-      affectedPackages.set(depNode.top_dir_key, {
-        label: depNode.top_dir_actual || depNode.top_dir_key
-      });
-    }
 
-    node.missing_required.forEach((ref) => issueItems.set(`missing-required-${ref}`, { label: `缺失必需：${ref}` }));
-    node.disabled_required.forEach((ref) => issueItems.set(`disabled-required-${ref}`, { label: `禁用必需：${ref}` }));
-    node.missing_optional.forEach((ref) => issueItems.set(`missing-optional-${ref}`, { label: `缺失可选：${ref}` }));
-    node.disabled_optional.forEach((ref) => issueItems.set(`disabled-optional-${ref}`, { label: `禁用可选：${ref}` }));
+      const key = depNode.top_dir_key;
+      const depData = depNode.dependencies.find((d) => d.unique_id === node.unique_id);
+      const required = depData?.required ?? true;
+      const existing = downstreamMap.get(key);
+      if (existing) {
+        if (required) existing.required = true;
+      } else {
+        downstreamMap.set(key, {
+          label: depNode.unique_id,
+          required
+        });
+      }
+    }
   }
 
   return {
-    requiredPackages: sortChipItems([...requiredPackages.values()]),
-    optionalPackages: sortChipItems([...optionalPackages.values()]),
-    affectedComponents: sortChipItems([...affectedPackages.values()]),
-    issueItems: sortChipItems([...issueItems.values()]),
+    upstream: sortChipItems([...upstreamMap.values()]),
+    downstream: sortChipItemsWithRequired([...downstreamMap.values()]),
     componentNodes
   };
 }
@@ -62,10 +81,10 @@ export function componentType(node: ModNode) {
   return '普通内容';
 }
 
-export function sortLabels(values: string[]) {
-  return values.sort((left, right) => left.localeCompare(right, 'zh-Hans-CN', { sensitivity: 'base' }));
+function sortChipItems(values: PackageChipItem[]) {
+  return values.sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN', { sensitivity: 'base' }));
 }
 
-export function sortChipItems(values: PackageChipItem[]) {
+function sortChipItemsWithRequired(values: { label: string; required: boolean }[]) {
   return values.sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN', { sensitivity: 'base' }));
 }

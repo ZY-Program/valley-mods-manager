@@ -312,7 +312,13 @@ export default function App() {
                   item={item}
                   nodeMap={nodeMap}
                   selected={item.top_key === selectedPackageKey}
-                  onSelectPackage={() => selectPackage(item.top_key)}
+                  onSelectPackage={() => {
+                    if (item.top_key === selectedPackageKey) {
+                      clearSelection();
+                    } else {
+                      selectPackage(item.top_key);
+                    }
+                  }}
                 />
               ))
             ) : (

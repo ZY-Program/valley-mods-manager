@@ -1,7 +1,7 @@
 import { ArrowLeft, Power, PowerOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { VIRTUAL_SMAPI_UID } from '../graphPresentation';
-import { componentType, nodeLabel } from '../packageExpansion';
+import { buildPackageExpansion, componentType, nodeLabel } from '../packageExpansion';
 import type { AppState, ModNode, PackageSummary } from '../types';
 import { InfoRows, IssueList, StatusBadge } from './CommonUi';
 
@@ -44,7 +44,7 @@ export function DetailsPanel({
     if (drillDownUid) {
       const node = nodeMap.get(drillDownUid);
       if (node) {
-        return <ComponentDetail node={node} selectedPackage={selectedPackage} onBack={() => setDrillDownUid(null)} />;
+        return <ComponentDetail node={node} selectedPackage={selectedPackage} nodeMap={nodeMap} onBack={() => setDrillDownUid(null)} />;
       }
     }
 
@@ -82,21 +82,23 @@ function PackageOverview({
   onEnable: () => void;
   onSelectComponent: (uid: string) => void;
 }) {
-  const pkgMap = new Map(packages.map((p) => [p.top_key, p]));
   const componentNames = selectedPackage.node_uids.map((uid) => ({
     uid,
     label: nodeLabel(uid, nodeMap)
   }));
-  const upstreamPkgNames = selectedPackage.inter_upstream_keys
-    .map((key) => pkgMap.get(key)?.label ?? key)
-    .sort((a, b) => a.localeCompare(b, 'zh-Hans-CN', { sensitivity: 'base' }));
-  const downstreamPkgNames = selectedPackage.inter_downstream_keys
-    .map((key) => pkgMap.get(key)?.label ?? key)
-    .sort((a, b) => a.localeCompare(b, 'zh-Hans-CN', { sensitivity: 'base' }));
-  const issueRefs = [
-    ...selectedPackage.required_issue_refs.map((ref) => `必需：${ref}`),
-    ...selectedPackage.optional_issue_refs.map((ref) => `可选：${ref}`)
-  ];
+  const expansion = buildPackageExpansion(selectedPackage, nodeMap);
+  const upstreamItems = expansion.upstream.map((item) => ({
+    label: item.label,
+    required: item.required,
+    disabled: item.disabled,
+    notInstalled: item.notInstalled
+  }));
+  const downstreamItems = expansion.downstream.map((item) => ({
+    label: item.label,
+    required: item.required,
+    disabled: false,
+    notInstalled: false
+  }));
 
   return (
     <section className="details-section">
@@ -134,23 +136,67 @@ function PackageOverview({
       ) : (
         <IssueList title="包内组件" values={componentNames.map((item) => item.label)} empty="无" />
       )}
-      <IssueList title="上游依赖包" values={upstreamPkgNames} empty="无" />
-      <IssueList title="下游依赖包" values={downstreamPkgNames} empty="无" />
-      {issueRefs.length ? <IssueList title="风险" values={issueRefs} danger /> : null}
+      {upstreamItems.length ? <StyledIssueList title="上游" items={upstreamItems} /> : null}
+      {downstreamItems.length ? <StyledIssueList title="下游" items={downstreamItems} /> : null}
     </section>
+  );
+}
+
+function StyledIssueList({
+  title,
+  items
+}: {
+  title: string;
+  items: { label: string; required: boolean; disabled: boolean; notInstalled: boolean }[];
+}) {
+  return (
+    <div className="issue-list">
+      <h3>{title}</h3>
+      {items.map((item) => {
+        const chipClass = [
+          'issue-chip',
+          item.required ? 'dep-required' : 'dep-optional',
+          item.notInstalled ? 'dep-not-installed' : '',
+          item.disabled ? 'dep-disabled' : ''
+        ].filter(Boolean).join(' ');
+        return (
+          <span key={item.label} className={chipClass}>{item.label}</span>
+        );
+      })}
+    </div>
   );
 }
 
 function ComponentDetail({
   node,
   selectedPackage,
+  nodeMap,
   onBack
 }: {
   node: ModNode;
   selectedPackage: PackageSummary;
+  nodeMap: Map<string, ModNode>;
   onBack: () => void;
 }) {
-  const risks = [...node.missing_required, ...node.disabled_required];
+  const depItems = node.dependencies.map((dep) => {
+    const depNode = nodeMap.get(dep.unique_id);
+    const notInstalled = !depNode;
+    const disabled = Boolean(depNode
+      && (node.disabled_required.includes(dep.unique_id) || node.disabled_optional.includes(dep.unique_id)));
+    return {
+      label: dep.unique_id,
+      required: dep.required,
+      disabled,
+      notInstalled
+    };
+  });
+  const dependentItems = node.dependents.map((uid) => ({
+    label: uid,
+    required: true,
+    disabled: false,
+    notInstalled: false
+  }));
+
   return (
     <section className="details-section">
       <button className="back-button" onClick={onBack}>
@@ -170,9 +216,8 @@ function ComponentDetail({
           ['路线', selectedPackage.route_badge]
         ]}
       />
-      <IssueList title="依赖" values={node.dependencies.map((dep) => `${dep.required ? '必需' : '可选'}：${dep.unique_id}`)} empty="无" />
-      <IssueList title="依赖它的组件" values={node.dependents} empty="无" />
-      {risks.length ? <IssueList title="风险" values={risks} danger /> : null}
+      {depItems.length ? <StyledIssueList title="上游" items={depItems} /> : null}
+      {dependentItems.length ? <StyledIssueList title="下游" items={dependentItems} /> : null}
     </section>
   );
 }

@@ -13,32 +13,23 @@ export function PackageRow({
   selected: boolean;
   onSelectPackage: () => void;
 }) {
-  const statusLabel = item.enabled ? '启用' : '禁用';
-  const routeBadgeClass = badgeClass(item.route_badge);
   const componentCount = item.node_uids.length;
   const details = buildPackageExpansion(item, nodeMap);
+  const hasDownstream = details.downstream.length > 0;
   const detailGroups = [
-    { label: '必需依赖包', values: details.requiredPackages },
-    { label: '可选依赖包', values: details.optionalPackages },
-    { label: '受影响组件', values: details.affectedComponents },
-    { label: '问题项', values: details.issueItems, danger: true }
+    { label: '上游', values: details.upstream },
+    { label: '下游', values: details.downstream.map((d) => ({ label: d.label, required: d.required, disabled: false, notInstalled: false })) }
   ].filter((group) => group.values.length > 0);
+
+  const statusClass = !item.enabled ? 'disabled' : item.risk_count > 0 ? 'risk' : !hasDownstream ? 'leaf' : '';
 
   return (
     <div className={`package-item ${selected ? 'selected' : ''}`}>
       <button className={`package-row ${selected ? 'selected' : ''} ${item.risk_count ? 'risk' : ''} ${!item.enabled ? 'disabled' : ''}`} onClick={onSelectPackage}>
-        <span className="package-status-mark" aria-hidden="true" />
-        <div className="package-main">
-          <span className="package-name">{item.label}</span>
-          <div className="package-meta-row">
-            <div className="badge-row">
-              <span className={`badge ${routeBadgeClass}`}>{item.route_badge}</span>
-            </div>
-            <span className={`package-state ${item.enabled ? 'enabled' : 'disabled'}`}>{statusLabel}</span>
-            <span className={`package-count ${item.risk_count ? 'risk' : ''}`} title={`${componentCount} 个组件`}>{componentCount}</span>
-            <ChevronDown className="package-chevron" size={14} aria-hidden="true" />
-          </div>
-        </div>
+        <span className={`package-status-mark ${statusClass}`} aria-hidden="true" />
+        <span className="package-name">{item.label}</span>
+        <span className={`package-count ${item.risk_count ? 'risk' : ''}`} title={`${componentCount} 个组件`}>{componentCount}</span>
+        <ChevronDown className="package-chevron" size={14} aria-hidden="true" />
       </button>
       {selected ? (
         <div className="package-expand">
@@ -47,7 +38,6 @@ export function PackageRow({
               key={group.label}
               label={group.label}
               values={group.values}
-              danger={Boolean(group.danger)}
             />
           ))}
           <div className="component-list">
@@ -74,35 +64,29 @@ export function PackageRow({
 
 function PackageDetailLine({
   label,
-  values,
-  danger = false
+  values
 }: {
   label: string;
   values: PackageChipItem[];
-  danger?: boolean;
 }) {
   return (
-    <div className={`package-detail-line ${danger ? 'danger' : ''}`}>
+    <div className="package-detail-line">
       <span className="package-detail-label">{label}</span>
       <div className="package-chip-row">
-        {values.length ? (
-          values.map((value) => (
-            <span key={value.label} className="package-chip">
+        {values.map((value) => {
+          const chipClass = [
+            'package-chip',
+            value.required ? 'dep-required' : 'dep-optional',
+            value.notInstalled ? 'dep-not-installed' : '',
+            value.disabled ? 'dep-disabled' : ''
+          ].filter(Boolean).join(' ');
+          return (
+            <span key={value.label} className={chipClass}>
               {value.label}
             </span>
-          ))
-        ) : (
-          <span className="package-chip empty">无</span>
-        )}
+          );
+        })}
       </div>
     </div>
   );
-}
-
-function badgeClass(badge: string) {
-  if (badge.includes('风险')) return 'red';
-  if (badge.includes('禁用')) return 'gray';
-  if (badge.includes('DLL') || badge.includes('主干')) return 'blue';
-  if (badge.includes('内容')) return 'green';
-  return 'amber';
 }

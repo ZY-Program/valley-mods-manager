@@ -102,7 +102,7 @@ select:focus {
 }
 
 .sidebar {
-  --side-bg: #0e1721;
+  --side-bg: #1d2228;
   --side-panel: rgba(18, 31, 44, 0.84);
   --side-panel-strong: rgba(22, 39, 55, 0.94);
   --side-line: #253747;
@@ -209,7 +209,7 @@ select:focus {
   width: 100%;
   min-height: 46px;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
   text-align: left;
   border: 1px solid var(--side-line);
@@ -242,46 +242,43 @@ select:focus {
   background: rgba(16, 25, 35, 0.74);
 }
 
-.package-main {
-  display: grid;
-  gap: 5px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 .package-status-mark {
   width: 10px;
   height: 10px;
-  border: 1px solid var(--side-green);
+  border: 1px solid #53bd89;
   border-radius: 50%;
-  background: rgba(84, 211, 141, 0.12);
-  box-shadow: 0 0 0 2px rgba(84, 211, 141, 0.1);
+  background: rgba(83, 189, 137, 0.12);
+  box-shadow: 0 0 0 2px rgba(83, 189, 137, 0.1);
 }
 
-.package-row.risk .package-status-mark {
-  border-color: var(--side-amber);
-  background: var(--side-amber-soft);
-  box-shadow: 0 0 0 2px rgba(225, 168, 76, 0.1);
+.package-status-mark.leaf {
+  border-color: #4f9ee5;
+  background: rgba(79, 158, 229, 0.12);
+  box-shadow: 0 0 0 2px rgba(79, 158, 229, 0.1);
 }
 
-.package-row.disabled .package-status-mark {
-  border-color: var(--side-gray);
-  background: rgba(100, 117, 135, 0.12);
+.package-status-mark.risk {
+  border-color: #e2676d;
+  background: rgba(226, 103, 109, 0.12);
+  box-shadow: 0 0 0 2px rgba(226, 103, 109, 0.1);
+}
+
+.package-status-mark.disabled {
+  border-color: #8995a2;
+  background: rgba(137, 149, 162, 0.12);
   box-shadow: none;
 }
 
 .package-name {
-  display: -webkit-box;
+  flex: 1 1 auto;
   min-width: 0;
   font-weight: 650;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.22;
   letter-spacing: 0;
   overflow: hidden;
-  overflow-wrap: anywhere;
   text-overflow: ellipsis;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  white-space: nowrap;
 }
 
 .muted {
@@ -377,7 +374,7 @@ select:focus {
 .package-count {
   flex: 0 0 auto;
   color: var(--side-muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
   white-space: nowrap;
   text-align: right;
@@ -487,6 +484,69 @@ select:focus {
 .package-chip.empty,
 .package-chip.more,
 .package-chip-button {
+  border-color: rgba(100, 117, 135, 0.3);
+  background: rgba(100, 117, 135, 0.12);
+  color: #a7b4c0;
+}
+
+.package-chip.dep-required {
+  border-style: solid;
+}
+
+.package-chip.dep-optional {
+  border-style: dashed;
+}
+
+.package-chip.dep-disabled {
+  border-color: rgba(100, 117, 135, 0.3);
+  background: rgba(100, 117, 135, 0.12);
+  color: #a7b4c0;
+}
+
+.package-chip.dep-required.dep-not-installed {
+  border-color: rgba(228, 111, 116, 0.36);
+  background: rgba(210, 85, 91, 0.2);
+  color: #f0a0a5;
+}
+
+.package-chip.dep-optional.dep-not-installed {
+  border-color: rgba(100, 117, 135, 0.3);
+  background: rgba(100, 117, 135, 0.12);
+  color: #a7b4c0;
+}
+
+.issue-chip {
+  display: block;
+  overflow-wrap: anywhere;
+  border: 1px solid rgba(91, 168, 255, 0.28);
+  border-radius: 5px;
+  background: rgba(54, 129, 204, 0.14);
+  padding: 6px 8px;
+  color: #9fc5e9;
+  font-size: 12px;
+}
+
+.issue-chip.dep-required {
+  border-style: solid;
+}
+
+.issue-chip.dep-optional {
+  border-style: dashed;
+}
+
+.issue-chip.dep-disabled {
+  border-color: rgba(100, 117, 135, 0.3);
+  background: rgba(100, 117, 135, 0.12);
+  color: #a7b4c0;
+}
+
+.issue-chip.dep-required.dep-not-installed {
+  border-color: rgba(228, 111, 116, 0.36);
+  background: rgba(210, 85, 91, 0.2);
+  color: #f0a0a5;
+}
+
+.issue-chip.dep-optional.dep-not-installed {
   border-color: rgba(100, 117, 135, 0.3);
   background: rgba(100, 117, 135, 0.12);
   color: #a7b4c0;
@@ -741,7 +801,7 @@ select:focus {
   min-width: 0;
   border: 1px solid #303840;
   border-radius: 7px;
-  background: #1d2228;
+  background: rgba(18, 31, 44, 0.84);
   padding: 12px;
   overflow: auto;
 }
@@ -847,15 +907,18 @@ select:focus {
 .issue-list span {
   display: block;
   overflow-wrap: anywhere;
-  border: 1px solid #313a43;
   border-radius: 5px;
-  background: #22282f;
   padding: 6px 8px;
-  color: #ccd6e0;
   font-size: 12px;
 }
 
-.issue-list.danger span {
+.issue-list span:not(.issue-chip) {
+  border: 1px solid #313a43;
+  background: #22282f;
+  color: #ccd6e0;
+}
+
+.issue-list.danger span:not(.issue-chip) {
   border-color: #714047;
   background: #3b252a;
   color: #f3b1b1;
