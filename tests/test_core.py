@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +10,7 @@ from unittest.mock import patch
 
 from valley_mods_manager.actions import ActionPlanner, apply_action_plan
 from valley_mods_manager.graph_layout import (
+    PKG_ROUTE_X_GAP,
     VIRTUAL_SMAPI_UID,
     ViewTransform,
     build_focus_graph_layout,
@@ -129,6 +133,51 @@ class ScannerAndActionsTests(unittest.TestCase):
 
             self.assertFalse(result.smapi.installed if result.smapi else True)
             self.assertNotIn(SMAPI_NODE_UID, result.nodes)
+
+    def test_top_dir_enabled_state_ignores_disabled_nested_components(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_manifest(root / "Bundle" / "EnabledPart", "Example.BundleEnabled", "Bundle Enabled")
+            _write_manifest(root / "Bundle" / ".DisabledPart", "Example.BundleDisabled", "Bundle Disabled")
+
+            result = scan_mods(root)
+            layout = build_route_graph_layout(result)
+            pkg_layout = build_package_route_graph_layout(result)
+            summaries = build_package_summaries(result, layout.route, pkg_route=pkg_layout.package_route)
+            bundle = next(summary for summary in summaries if summary.top_key == "Bundle")
+            profile = Profile.from_scan("nested", result)
+            enable_plan = ActionPlanner(result).enable_top("Bundle")
+
+            self.assertTrue(result.top_dirs["Bundle"].enabled)
+            self.assertFalse(result.nodes["Example.BundleDisabled"].enabled)
+            self.assertTrue(bundle.enabled)
+            self.assertIn("含禁用组件", bundle.type_badges)
+            self.assertNotIn("禁用", bundle.type_badges)
+            self.assertIn("Bundle", profile.enabled_top_dirs)
+            self.assertNotIn("Bundle", profile.disabled_top_dirs)
+            self.assertFalse(any(op.top_dir_key == "Bundle" for op in enable_plan.operations))
+
+    @patch("valley_mods_manager.actions.is_game_running", return_value=False)
+    def test_legacy_deployment_file_is_ignored(self, _running: object) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            legacy_deployment_name = "vortex.deployment.json"
+            legacy_summary_key = legacy_deployment_name.split(".")[0]
+            legacy_warning_label = legacy_summary_key.capitalize()
+            _write_manifest(root / "Core", "Example.Core", "Core")
+            (root / legacy_deployment_name).write_text(
+                '{"deploymentMethod":"hardlink_activator","files":["Core/manifest.json"]}',
+                encoding="utf-8",
+            )
+
+            result = scan_mods(root)
+            plan = ActionPlanner(result).disable_top("Core")
+            warning_text = "\n".join(plan.warnings)
+
+            self.assertFalse(hasattr(result, legacy_summary_key))
+            self.assertFalse(plan.blocked)
+            self.assertNotIn(legacy_warning_label, warning_text)
+            self.assertNotIn("hardlink", warning_text)
 
     @patch("valley_mods_manager.actions.is_game_running", return_value=False)
     def test_disable_spacecore_cascades_to_required_dependents(self, _running: object) -> None:
@@ -509,6 +558,11 @@ class PackageSummaryTests(unittest.TestCase):
             self.assertEqual(pkg_layout.package_route.roles.get("Standalone"), "orphan")
             self.assertEqual(standalone_summary.route_badge, "独立")
             self.assertNotEqual(core_summary.route_badge, "风险节点")
+            child_rect = pkg_layout.rects["Child"]
+            standalone_rect = pkg_layout.rects["Standalone"]
+            self.assertAlmostEqual(standalone_rect.center_x - child_rect.center_x, PKG_ROUTE_X_GAP)
+            self.assertEqual(standalone_rect.center_y, child_rect.center_y)
+            self.assertFalse(_rects_overlap(child_rect, standalone_rect))
 
 
 class WebApiTests(unittest.TestCase):
@@ -529,9 +583,11 @@ class WebApiTests(unittest.TestCase):
             state = response["state"]
             self.assertEqual(state["game_path"], str(game_root))
             self.assertEqual(state["summary"]["manifest_count"], 2)
+            self.assertNotIn(("vort" + "ex.deployment.json").split(".")[0], state["summary"])
             self.assertEqual(len(state["nodes"]), 2)
             self.assertTrue(state["layout"]["package_route"]["edges"])
             self.assertTrue(any(package["top_key"] == "Core" for package in state["packages"]))
+            self.assertTrue(any(package["top_key"] == "Core" for package in state["graph_packages"]))
             for old_method in (
                 "get_initial_state",
                 "scan_game_path",
@@ -542,6 +598,61 @@ class WebApiTests(unittest.TestCase):
                 "get_profiles",
             ):
                 self.assertFalse(hasattr(api, old_method), old_method)
+
+    def test_cli_summary_omits_legacy_manager_field(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(__file__).resolve().parents[1]
+            game_root = Path(tmp) / "Game"
+            mods_root = game_root / "Mods"
+            legacy_deployment_name = "vortex.deployment.json"
+            _write_manifest(mods_root / "Core", "Example.Core", "Core")
+            (mods_root / legacy_deployment_name).write_text(
+                '{"deploymentMethod":"hardlink_activator","files":["Core/manifest.json"]}',
+                encoding="utf-8",
+            )
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(repo_root / "main.py"),
+                    "--summary",
+                    "--game-path",
+                    str(game_root),
+                ],
+                check=True,
+                capture_output=True,
+                cwd=repo_root,
+                text=True,
+            )
+            payload = json.loads(completed.stdout)
+
+            self.assertEqual(payload["mods_path"], str(mods_root))
+            self.assertNotIn(legacy_deployment_name.split(".")[0], payload)
+
+    def test_filtered_view_model_keeps_full_graph_packages(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            game_root = Path(tmp) / "Game"
+            mods_root = game_root / "Mods"
+            state_path = Path(tmp) / "state.json"
+            _write_manifest(mods_root / "Core", "Example.Core", "Core")
+            _write_manifest(mods_root / "Child", "Example.Child", "Child", dependencies=[{"UniqueID": "Example.Core"}])
+            _write_manifest(mods_root / "Standalone", "Example.Standalone", "Standalone")
+
+            api = WebApi(initial_game_path=game_root, store=StateStore(state_path))
+            self.assertTrue(api.load_app()["ok"])
+            response = api.set_view_options({"search": "child", "status_filter": "全部"})
+
+            self.assertTrue(response["ok"])
+            state = response["state"]
+            self.assertEqual([package["top_key"] for package in state["packages"]], ["Child"])
+            self.assertEqual(
+                {package["top_key"] for package in state["graph_packages"]},
+                {"Core", "Child", "Standalone"},
+            )
+            child_graph = next(package for package in state["graph_packages"] if package["top_key"] == "Child")
+            core_graph = next(package for package in state["graph_packages"] if package["top_key"] == "Core")
+            self.assertEqual(child_graph["matched_uids"], ["Example.Child"])
+            self.assertEqual(core_graph["matched_uids"], [])
 
     @patch("valley_mods_manager.actions.is_game_running", return_value=False)
     def test_plan_id_is_required_and_valid_plan_applies_once(self, _running: object) -> None:

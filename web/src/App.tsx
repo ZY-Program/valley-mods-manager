@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { resolveClient, type ValleyClient } from './api';
-import { IconButton, PlanDialog, Toast } from './components/CommonUi';
+import { IconButton, PlanDialog } from './components/CommonUi';
 import { DetailsPanel } from './components/DetailsPanel';
 import { GraphView } from './components/GraphView';
 import { PackageRow } from './components/PackageList';
@@ -19,18 +19,19 @@ import { buildRelatedSet } from './graphPresentation';
 import { useSelection } from './hooks/useSelection';
 import type { ActionPlan, ApiResponse, AppState } from './types';
 
-const DEFAULT_SIDEBAR_WIDTH = 350;
+const DEFAULT_SIDEBAR_WIDTH = 360;
 const MIN_SIDEBAR_WIDTH = 320;
-const MAX_SIDEBAR_WIDTH = 560;
-const GRAPH_PANEL_MIN_WIDTH = 420;
-const DETAILS_PANEL_WIDTH = 340;
-const SIDEBAR_RESIZER_WIDTH = 10;
+const MAX_SIDEBAR_WIDTH = 540;
+const GRAPH_PANEL_MIN_WIDTH = 560;
+const DETAILS_PANEL_RESERVED_WIDTH = 400;
+const SIDEBAR_RESIZER_WIDTH = 8;
 
 export default function App() {
   const clientRef = useRef<ValleyClient | null>(null);
   const filterTimer = useRef<number | null>(null);
   const dragRef = useRef<{ x: number; y: number } | null>(null);
   const sidebarResizeRef = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
+  const packageRowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [state, setState] = useState<AppState | null>(null);
   const [pathInput, setPathInput] = useState('');
   const [search, setSearch] = useState('');
@@ -43,6 +44,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 24, y: 26 });
+  const [graphResetRequest, setGraphResetRequest] = useState(0);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
   const [sidebarResizing, setSidebarResizing] = useState(false);
 
@@ -51,6 +53,7 @@ export default function App() {
       clientRef.current = await resolveClient();
       const response = await clientRef.current.loadApp();
       applyResponse(response);
+      resetGraph();
     });
   }, []);
 
@@ -104,20 +107,33 @@ export default function App() {
   }, [sidebarResizing]);
 
   const nodeMap = useMemo(() => new Map((state?.nodes ?? []).map((node) => [node.unique_id, node])), [state]);
-  const packageMap = useMemo(() => new Map((state?.packages ?? []).map((pkg) => [pkg.top_key, pkg])), [state]);
+  const graphPackages = state?.graph_packages ?? state?.packages ?? [];
+  const packageMap = useMemo(() => new Map(graphPackages.map((pkg) => [pkg.top_key, pkg])), [graphPackages]);
   const rectMap = useMemo(() => new Map((state?.layout?.rects ?? []).map((rect) => [rect.uid, rect])), [state]);
   const {
     selectedPackageKey,
     selectedPackage,
+    selectedComponentUid,
+    selectedComponent,
     selectedActionTopKey,
     selectionRequest,
     selectPackage,
+    selectComponent,
+    clearComponentSelection,
     clearSelection
   } = useSelection(state);
-  const relatedKeys = useMemo(() => buildRelatedSet(selectedPackageKey, state?.packages ?? [], state), [selectedPackageKey, state]);
+  const relatedKeys = useMemo(() => buildRelatedSet(selectedPackageKey, graphPackages, state), [selectedPackageKey, graphPackages, state]);
+
+  useEffect(() => {
+    if (!selectedPackageKey) return;
+    packageRowRefs.current.get(selectedPackageKey)?.scrollIntoView({
+      block: 'nearest',
+      behavior: 'smooth',
+    });
+  }, [selectedPackageKey, state?.packages]);
 
   function clampSidebarWidth(width: number) {
-    const viewportLimitedMax = window.innerWidth - DETAILS_PANEL_WIDTH - GRAPH_PANEL_MIN_WIDTH - SIDEBAR_RESIZER_WIDTH;
+    const viewportLimitedMax = window.innerWidth - DETAILS_PANEL_RESERVED_WIDTH - GRAPH_PANEL_MIN_WIDTH - SIDEBAR_RESIZER_WIDTH;
     const maxWidth = Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, viewportLimitedMax));
     return Math.min(maxWidth, Math.max(MIN_SIDEBAR_WIDTH, width));
   }
@@ -165,7 +181,7 @@ export default function App() {
 
   function applyResponse(response: ApiResponse<{ state?: AppState }>, showMessage = true) {
     if (!response.ok) {
-      setError(response.error || '操作失败。');
+      setError(response.error || '操作失败');
     }
     if (response.state) {
       const nextState = response.state;
@@ -185,6 +201,7 @@ export default function App() {
       const client = await getClient();
       const response = await client.scanGame(pathInput);
       applyResponse(response);
+      resetGraph();
       clearSelection();
     });
   }
@@ -194,13 +211,14 @@ export default function App() {
       const client = await getClient();
       const response = await client.chooseGameDirectory();
       if (!response.ok) {
-        setError(response.error || '选择目录失败。');
+        setError(response.error || '选择目录失败');
         return;
       }
       if (response.path) {
         setPathInput(response.path);
         const scanResponse = await client.scanGame(response.path);
         applyResponse(scanResponse);
+        resetGraph();
         clearSelection();
       }
     });
@@ -225,7 +243,7 @@ export default function App() {
     await run(async () => {
       const response = await promise;
       if (!response.ok || !response.plan) {
-        setError(response.error || '无法生成操作计划。');
+        setError(response.error || '无法生成操作计划');
         return;
       }
       setPlan(response.plan);
@@ -244,7 +262,7 @@ export default function App() {
   async function saveProfile() {
     const name = profileName.trim();
     if (!name) {
-      setError('配置组名称不能为空。');
+      setError('配置组名称不能为空');
       return;
     }
     await run(async () => {
@@ -262,11 +280,10 @@ export default function App() {
   }
 
   function resetGraph() {
-    setZoom(1);
-    setPan({ x: 24, y: 26 });
+    setGraphResetRequest((current) => current + 1);
   }
 
-  const hasScan = Boolean(state?.packages.length);
+  const hasScan = Boolean(state?.total_package_count);
   const workspaceStyle = { '--sidebar-width': `${sidebarWidth}px` } as CSSProperties;
 
   return (
@@ -284,7 +301,7 @@ export default function App() {
         </IconButton>
         <div className="topbar-status">
           {busy ? <Loader2 className="spin" size={16} /> : hasScan ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
-          <span>{notice || error || '请选择游戏目录。'}</span>
+          <span>{error || notice || '请选择游戏目录'}</span>
         </div>
       </header>
 
@@ -312,13 +329,22 @@ export default function App() {
                   item={item}
                   nodeMap={nodeMap}
                   selected={item.top_key === selectedPackageKey}
+                  selectedComponentUid={selectedComponentUid}
+                  rowRef={(element) => {
+                    if (element) {
+                      packageRowRefs.current.set(item.top_key, element);
+                    } else {
+                      packageRowRefs.current.delete(item.top_key);
+                    }
+                  }}
                   onSelectPackage={() => {
-                    if (item.top_key === selectedPackageKey) {
+                    if (item.top_key === selectedPackageKey && !selectedComponentUid) {
                       clearSelection();
                     } else {
                       selectPackage(item.top_key);
                     }
                   }}
+                  onSelectComponent={selectComponent}
                 />
               ))
             ) : (
@@ -361,6 +387,7 @@ export default function App() {
             rectMap={rectMap}
             selectedKey={selectedPackageKey}
             selectionRequest={selectionRequest}
+            viewResetRequest={graphResetRequest}
             relatedKeys={relatedKeys}
             zoom={zoom}
             pan={pan}
@@ -377,8 +404,11 @@ export default function App() {
             state={state}
             selectedPackageKey={selectedPackageKey}
             selectedPackage={selectedPackage}
-            packages={state?.packages ?? []}
+            selectedComponentUid={selectedComponentUid}
+            selectedComponent={selectedComponent}
             nodeMap={nodeMap}
+            onSelectComponent={selectComponent}
+            onClearComponent={clearComponentSelection}
             onDisable={previewDisable}
             onEnable={previewEnable}
           />
@@ -407,8 +437,6 @@ export default function App() {
       </main>
 
       {plan ? <PlanDialog plan={plan} onClose={() => setPlan(null)} onApply={applyPlan} busy={busy} /> : null}
-      {error ? <Toast kind="error" message={error} onClose={() => setError('')} /> : null}
-      {notice && !error ? <Toast kind="notice" message={notice} onClose={() => setNotice('')} /> : null}
     </div>
   );
 }

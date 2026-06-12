@@ -7,6 +7,8 @@ import type {
   ValleyWireApi
 } from './types';
 
+const PYWEBVIEW_API_TIMEOUT_MS = 5000;
+
 export class ValleyClient {
   constructor(private readonly wireApi: ValleyWireApi) {}
 
@@ -63,12 +65,19 @@ export async function resolveWireApi(): Promise<ValleyWireApi> {
   }
 
   const injected = await waitForPywebviewApi();
-  return normalizePywebviewApi(injected) ?? mockWireApi;
+  const resolvedApi = normalizePywebviewApi(injected);
+  if (resolvedApi) {
+    return resolvedApi;
+  }
+  if (canUseMockFallback()) {
+    return mockWireApi;
+  }
+  throw new Error('API 未连接');
 }
 
 function waitForPywebviewApi(): Promise<unknown | null> {
   return new Promise((resolve) => {
-    const timer = window.setTimeout(() => resolve(null), 900);
+    const timer = window.setTimeout(() => resolve(null), PYWEBVIEW_API_TIMEOUT_MS);
     window.addEventListener(
       'pywebviewready',
       () => {
@@ -78,6 +87,13 @@ function waitForPywebviewApi(): Promise<unknown | null> {
       { once: true }
     );
   });
+}
+
+function canUseMockFallback(): boolean {
+  const localHosts = new Set(['localhost', '127.0.0.1', '::1']);
+  const isLocalDev = window.location.protocol.startsWith('http') && localHosts.has(window.location.hostname);
+  const hasWebViewHost = typeof window.chrome?.webview !== 'undefined';
+  return isLocalDev && !hasWebViewHost;
 }
 
 function normalizePywebviewApi(api: unknown): ValleyWireApi | null {
@@ -103,6 +119,24 @@ function hasFunction(api: unknown, name: string): boolean {
   return Boolean(api && typeof api === 'object' && typeof (api as Record<string, unknown>)[name] === 'function');
 }
 
+const samplePackages: AppState['packages'] = [
+  pkg('ContentPatcher', 'ContentPatcher', ['Pathoschild.ContentPatcher'], 'Pathoschild.ContentPatcher', ['DLL'], '主干', true),
+  pkg('SpaceCore', 'SpaceCore', ['spacechase0.SpaceCore'], 'spacechase0.SpaceCore', ['DLL'], '主干', true),
+  pkg(
+    'Ridgeside Village',
+    'Ridgeside Village',
+    ['Rafseazz.RidgesideVillage', 'Rafseazz.RSVCP'],
+    'Rafseazz.RidgesideVillage',
+    ['混合包'],
+    '支线',
+    true,
+    ['ContentPatcher', 'SpaceCore'],
+    []
+  ),
+  pkg('DisabledMod', '.DisabledMod', ['Example.Disabled'], 'Example.Disabled', ['禁用'], '支线', false, ['ContentPatcher'], []),
+  pkg('RiskPack', 'RiskPack', ['Example.RiskPack'], 'Example.RiskPack', ['内容包', '风险'], '风险节点', true, [], [])
+];
+
 const sampleState: AppState = {
   game_path: 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Stardew Valley',
   mods_path: 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Stardew Valley\\Mods',
@@ -116,8 +150,7 @@ const sampleState: AppState = {
     missing_required_count: 1,
     missing_optional_count: 0,
     disabled_required_count: 0,
-    smapi: { installed: true },
-    vortex: null
+    smapi: { installed: true }
   },
   nodes: [
     node('Pathoschild.ContentPatcher', 'Content Patcher', 'ContentPatcher', true, true, false, []),
@@ -143,23 +176,8 @@ const sampleState: AppState = {
     top('DisabledMod', ['Example.Disabled'], false),
     top('RiskPack', ['Example.RiskPack'], true)
   ],
-  packages: [
-    pkg('ContentPatcher', 'ContentPatcher', ['Pathoschild.ContentPatcher'], 'Pathoschild.ContentPatcher', ['DLL'], '主干', true),
-    pkg('SpaceCore', 'SpaceCore', ['spacechase0.SpaceCore'], 'spacechase0.SpaceCore', ['DLL'], '主干', true),
-    pkg(
-      'Ridgeside Village',
-      'Ridgeside Village',
-      ['Rafseazz.RidgesideVillage', 'Rafseazz.RSVCP'],
-      'Rafseazz.RidgesideVillage',
-      ['混合包'],
-      '支线',
-      true,
-      ['ContentPatcher', 'SpaceCore'],
-      []
-    ),
-    pkg('DisabledMod', '.DisabledMod', ['Example.Disabled'], 'Example.Disabled', ['禁用'], '支线', false, ['ContentPatcher'], []),
-    pkg('RiskPack', 'RiskPack', ['Example.RiskPack'], 'Example.RiskPack', ['内容包', '风险'], '风险节点', true, [], [])
-  ],
+  packages: samplePackages,
+  graph_packages: samplePackages,
   layout: {
     width: 1350,
     height: 620,
@@ -220,10 +238,10 @@ const sampleState: AppState = {
 
 const mockWireApi: ValleyWireApi = {
   async load_app() {
-    return { ok: true, message: 'Mock data', state: sampleState };
+    return { ok: true, message: 'Mock 数据', state: sampleState };
   },
   async scan_game({ game_path }) {
-    return { ok: true, message: 'Mock scan complete', state: { ...sampleState, game_path } };
+    return { ok: true, message: 'Mock 扫描完成', state: { ...sampleState, game_path } };
   },
   async set_view_options({ search, status_filter }) {
     const query = search.trim().toLowerCase();
@@ -243,13 +261,18 @@ const mockWireApi: ValleyWireApi = {
       const node = sampleState.nodes.find((n) => n.unique_id === uid);
       return node?.top_dir_key ?? uid;
     }))];
+    const graph_packages = sampleState.graph_packages.map((item) => ({
+      ...item,
+      matched_uids: item.node_uids.filter((uid) => match_uids.includes(uid))
+    }));
     return {
       ok: true,
       state: {
         ...sampleState,
         search,
         status_filter,
-        packages: sampleState.packages.filter((item) => item.node_uids.some((uid) => match_uids.includes(uid))),
+        packages: graph_packages.filter((item) => item.matched_uids.length > 0),
+        graph_packages,
         layout: sampleState.layout
           ? {
               ...sampleState.layout,
@@ -267,7 +290,7 @@ const mockWireApi: ValleyWireApi = {
   async save_profile({ name }) {
     return {
       ok: true,
-      message: `Mock profile saved: ${name}`,
+      message: `Mock 配置组已保存 ${name}`,
       state: {
         ...sampleState,
         profiles: [
@@ -288,7 +311,7 @@ const mockWireApi: ValleyWireApi = {
     return plan(`${previewActionLabel(kind)}：${target}`);
   },
   async apply_plan() {
-    return { ok: true, message: 'Mock plan applied', state: sampleState };
+    return { ok: true, message: 'Mock 计划已应用', state: sampleState };
   }
 };
 

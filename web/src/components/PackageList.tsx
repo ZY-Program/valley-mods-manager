@@ -6,12 +6,18 @@ export function PackageRow({
   item,
   nodeMap,
   selected,
-  onSelectPackage
+  selectedComponentUid,
+  rowRef,
+  onSelectPackage,
+  onSelectComponent
 }: {
   item: PackageSummary;
   nodeMap: Map<string, ModNode>;
   selected: boolean;
+  selectedComponentUid: string | null;
+  rowRef?: (element: HTMLDivElement | null) => void;
   onSelectPackage: () => void;
+  onSelectComponent: (uid: string) => void;
 }) {
   const componentCount = item.node_uids.length;
   const details = buildPackageExpansion(item, nodeMap);
@@ -22,9 +28,10 @@ export function PackageRow({
   ].filter((group) => group.values.length > 0);
 
   const statusClass = !item.enabled ? 'disabled' : item.risk_count > 0 ? 'risk' : !hasDownstream ? 'leaf' : '';
+  const canSelectComponents = componentCount > 1;
 
   return (
-    <div className={`package-item ${selected ? 'selected' : ''}`}>
+    <div ref={rowRef} className={`package-item ${selected ? 'selected' : ''}`}>
       <button className={`package-row ${selected ? 'selected' : ''} ${item.risk_count ? 'risk' : ''} ${!item.enabled ? 'disabled' : ''}`} onClick={onSelectPackage}>
         <span className={`package-status-mark ${statusClass}`} aria-hidden="true" />
         <span className="package-name">{item.label}</span>
@@ -44,13 +51,18 @@ export function PackageRow({
             <span className="package-detail-label">包内组件</span>
             {details.componentNodes.length ? (
               details.componentNodes.map((node) => (
-                <div
+                <button
                   key={node.unique_id}
-                  className={`component-row ${!node.enabled ? 'disabled' : ''}`}
+                  className={`component-row ${selectedComponentUid === node.unique_id ? 'selected' : ''} ${!node.enabled ? 'disabled' : ''} ${!canSelectComponents ? 'static' : ''}`}
+                  type="button"
+                  disabled={!canSelectComponents}
+                  onClick={() => {
+                    if (canSelectComponents) onSelectComponent(node.unique_id);
+                  }}
                 >
                   <span className="component-name">{node.name}</span>
                   <span className="component-meta">{componentType(node)}</span>
-                </div>
+                </button>
               ))
             ) : (
               <span className="component-empty">无</span>

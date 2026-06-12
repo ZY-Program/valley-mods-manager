@@ -46,7 +46,6 @@ def main() -> None:
             "missing_required_count": sum(len(node.missing_required) for node in result.nodes.values()),
             "missing_optional_count": sum(len(node.missing_optional) for node in result.nodes.values()),
             "spacecore_dependents": spacecore_refs,
-            "vortex": result.vortex.to_dict() if result.vortex else None,
         }
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return

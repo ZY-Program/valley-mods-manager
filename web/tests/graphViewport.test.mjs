@@ -48,3 +48,29 @@ test('centerPanForRect preserves the current zoom level in the pan calculation',
 
   assert.deepEqual(pan, { x: 350, y: 200 });
 });
+
+test('fitGraphViewForRects anchors content to a stable top-left inset', async () => {
+  const { DEFAULT_GRAPH_INSET, FIT_GRAPH_MIN_ZOOM, MIN_GRAPH_ZOOM, fitGraphViewForRects } = await importGraphViewport();
+  const rects = [
+    { x: 120, y: 80, width: 48, height: 48 },
+    { x: 1320, y: 520, width: 48, height: 48 },
+  ];
+
+  const view = fitGraphViewForRects(rects, { width: 1000, height: 640 });
+
+  assert.ok(view.zoom >= MIN_GRAPH_ZOOM);
+  assert.ok(view.zoom < 0.72);
+  assert.equal(FIT_GRAPH_MIN_ZOOM, 0.56);
+  assert.equal(MIN_GRAPH_ZOOM, 0.48);
+  assert.equal(Math.round(rects[0].x * view.zoom + view.pan.x), DEFAULT_GRAPH_INSET.x);
+  assert.equal(Math.round(rects[0].y * view.zoom + view.pan.y), DEFAULT_GRAPH_INSET.y);
+});
+
+test('fitGraphViewForRects keeps empty layouts inside the viewport inset', async () => {
+  const { DEFAULT_GRAPH_INSET, fitGraphViewForRects } = await importGraphViewport();
+
+  const view = fitGraphViewForRects([], { width: 1000, height: 640 });
+
+  assert.deepEqual(view.pan, { x: DEFAULT_GRAPH_INSET.x, y: DEFAULT_GRAPH_INSET.y });
+  assert.equal(view.zoom, 1);
+});

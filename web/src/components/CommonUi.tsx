@@ -62,11 +62,3 @@ export function IssueList({ title, values, empty = '', danger = false }: { title
     </div>
   );
 }
-
-export function Toast({ kind, message, onClose }: { kind: 'notice' | 'error'; message: string; onClose: () => void }) {
-  return (
-    <button className={`toast ${kind}`} onClick={onClose}>
-      {message}
-    </button>
-  );
-}

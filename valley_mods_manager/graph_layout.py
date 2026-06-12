@@ -29,9 +29,9 @@ VIRTUAL_SMAPI_LABEL = "SMAPI"
 PKG_ROUTE_LEFT_PAD = 120.0
 PKG_ROUTE_TOP_PAD = 132.0
 PKG_ROUTE_MAIN_Y = 285.0
-PKG_ROUTE_X_GAP = 340.0
+PKG_ROUTE_X_GAP = 295.0
 PKG_ROUTE_TRACK_GAP = 80.0
-PKG_ROUTE_ORPHAN_GAP = 360.0
+PKG_ROUTE_ORPHAN_GAP = 0.0
 PKG_ROUTE_NODE_HITBOX = 64.0
 PKG_ROUTE_LABEL_WIDTH = 220.0
 
@@ -856,7 +856,7 @@ def build_package_route_graph_layout(
     max_layer = max(route_layers, default=0)
     orphan_x = PKG_ROUTE_LEFT_PAD + (max_layer + layer_offset + 1) * PKG_ROUTE_X_GAP + PKG_ROUTE_ORPHAN_GAP
     for row, key in enumerate(sorted(orphan_keys, key=lambda k: k.lower())):
-        rects[key] = _pkg_station_rect(key, orphan_x, PKG_ROUTE_TOP_PAD + row * PKG_ROUTE_TRACK_GAP)
+        rects[key] = _pkg_station_rect(key, orphan_x, _pkg_route_track_y(row))
 
     rects = _shift_pkg_route_into_view(rects)
     max_x = max((rect.center_x + PKG_ROUTE_LABEL_WIDTH for rect in rects.values()), default=PKG_ROUTE_LEFT_PAD)
@@ -909,6 +909,5 @@ def build_package_route_graph_layout(
         mode="package_route",
         package_route=pkg_route,
     )
-
 
 

@@ -5,7 +5,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
-const SOURCE_FILES = ['src/hooks/useSelection.ts', 'src/graphPresentation.ts'];
+const SOURCE_FILES = ['src/hooks/useSelection.ts', 'src/graphPresentation.ts', 'src/packageExpansion.ts'];
 
 async function importTsModule(sourceRelativePath, outputName) {
   const sourcePath = path.resolve(sourceRelativePath);
@@ -47,21 +47,23 @@ async function importTsModule(sourceRelativePath, outputName) {
   }
 }
 
-function appState({ matchKeys = ['CorePack', 'ChildPack'], packages } = {}) {
+function appState({ matchKeys = ['CorePack', 'ChildPack'], packages, graphPackages, virtualKeys = ['__virtual_smapi_route_start__'] } = {}) {
   const pkgs = packages ?? [
     pkgSummary('CorePack', ['Core'], [], ['ChildPack']),
     pkgSummary('ChildPack', ['Child'], ['CorePack'], []),
   ];
+  const graphPkgs = graphPackages ?? pkgs;
   return {
     nodes: [
       node('Core', 'CorePack', [], ['Child']),
       node('Child', 'ChildPack', ['Core'], []),
     ],
     packages: pkgs,
+    graph_packages: graphPkgs,
     layout: {
       package_route: {
         match_keys: matchKeys,
-        virtual_keys: ['__virtual_smapi_route_start__'],
+        virtual_keys: virtualKeys,
         trunk_roots: ['CorePack'],
       },
     },
@@ -104,26 +106,67 @@ function pkgSummary(topKey, nodeUids = [], interUpstream = [], interDownstream =
 test('reconcileSelection keeps a visible selected package', async () => {
   const { reconcileSelection } = await importTsModule('src/hooks/useSelection.ts', 'hooks/useSelection.mjs');
 
-  const next = reconcileSelection({ packageKey: 'ChildPack' }, appState());
+  const next = reconcileSelection({ packageKey: 'ChildPack', componentUid: null }, appState());
 
-  assert.deepEqual(next, { packageKey: 'ChildPack' });
+  assert.deepEqual(next, { packageKey: 'ChildPack', componentUid: null });
 });
 
 test('reconcileSelection clears selection when package is filtered out', async () => {
   const { reconcileSelection } = await importTsModule('src/hooks/useSelection.ts', 'hooks/useSelection.mjs');
 
   const next = reconcileSelection(
-    { packageKey: 'ChildPack' },
-    appState({ matchKeys: ['CorePack'], packages: [pkgSummary('CorePack', ['Core'])] }),
+    { packageKey: 'ChildPack', componentUid: null },
+    appState({
+      matchKeys: ['CorePack'],
+      packages: [pkgSummary('CorePack', ['Core'])],
+      graphPackages: [pkgSummary('CorePack', ['Core'])],
+    }),
   );
 
-  assert.deepEqual(next, { packageKey: null });
+  assert.deepEqual(next, { packageKey: null, componentUid: null });
+});
+
+test('reconcileSelection keeps a graph-visible package filtered out of the sidebar', async () => {
+  const { reconcileSelection } = await importTsModule('src/hooks/useSelection.ts', 'hooks/useSelection.mjs');
+
+  const next = reconcileSelection(
+    { packageKey: 'ChildPack', componentUid: null },
+    appState({
+      matchKeys: ['CorePack'],
+      packages: [pkgSummary('CorePack', ['Core'])],
+      graphPackages: [
+        pkgSummary('CorePack', ['Core']),
+        { ...pkgSummary('ChildPack', ['Child'], ['CorePack'], []), matched_uids: [] },
+      ],
+    }),
+  );
+
+  assert.deepEqual(next, { packageKey: 'ChildPack', componentUid: null });
+});
+
+test('reconcileSelection clears stale virtual SMAPI selection', async () => {
+  const { reconcileSelection } = await importTsModule('src/hooks/useSelection.ts', 'hooks/useSelection.mjs');
+
+  const next = reconcileSelection(
+    { packageKey: '__virtual_smapi_route_start__', componentUid: null },
+    appState({ virtualKeys: [] }),
+  );
+
+  assert.deepEqual(next, { packageKey: null, componentUid: null });
+});
+
+test('reconcileSelection syncs component selection to its package', async () => {
+  const { reconcileSelection } = await importTsModule('src/hooks/useSelection.ts', 'hooks/useSelection.mjs');
+
+  const next = reconcileSelection({ packageKey: null, componentUid: 'Child' }, appState());
+
+  assert.deepEqual(next, { packageKey: 'ChildPack', componentUid: 'Child' });
 });
 
 test('buildRelatedSet includes recursive upstream and downstream packages', async () => {
   const { buildRelatedSet } = await importTsModule('src/graphPresentation.ts', 'graphPresentation.mjs');
   const state = appState();
-  const packages = state.packages;
+  const packages = state.graph_packages;
 
   const related = buildRelatedSet('ChildPack', packages, state);
 
@@ -142,4 +185,133 @@ test('edgeTone reflects disabled and risk states before leaf coloring', async ()
   assert.equal(edgeTone({ source_key: 'CorePack', target_key: 'DisabledPack', required: true, kind: 'branch' }, packageMap), 'gray');
   assert.equal(edgeTone({ source_key: 'CorePack', target_key: 'RiskPack', required: true, kind: 'branch' }, packageMap), 'red');
   assert.equal(edgeTone({ source_key: 'CorePack', target_key: 'LeafPack', required: true, kind: 'branch' }, packageMap), 'blue');
+});
+
+test('dependentRequirement reflects optional downstream dependencies', async () => {
+  const { dependentRequirement } = await importTsModule('src/packageExpansion.ts', 'packageExpansion.mjs');
+  const dependent = node('OptionalChild', 'ChildPack', ['Core'], [], {
+    dependencies: [{ unique_id: 'Core', required: false }],
+  });
+
+  assert.equal(dependentRequirement(dependent, 'Core'), false);
+  assert.equal(dependentRequirement(dependent, 'Missing'), true);
+});
+
+test('overview summary omits legacy manager status', async () => {
+  const source = await readFile(path.resolve('src/components/DetailsPanel.tsx'), 'utf8');
+  const legacyLabel = ['Vor', 'tex'].join('');
+  const legacySummaryAccess = ['summary', legacyLabel.toLowerCase()].join('.');
+
+  assert.equal(source.includes(legacyLabel), false);
+  assert.equal(source.includes(legacySummaryAccess), false);
+  assert.match(source, /\['SMAPI'/);
+});
+
+test('status messages stay in the topbar instead of rendering a toast', async () => {
+  const source = await readFile(path.resolve('src/App.tsx'), 'utf8');
+
+  assert.match(source, /className="topbar-status"/);
+  assert.match(source, /error \|\| notice/);
+  assert.match(source, /请选择游戏目录'/);
+  assert.equal(source.includes('请选择游戏目录。'), false);
+  assert.equal(source.includes('Toast'), false);
+  assert.equal(source.includes('<Toast'), false);
+});
+
+test('fixed topbar status messages use compact punctuation-free copy', async () => {
+  const appSource = await readFile(path.resolve('src/App.tsx'), 'utf8');
+  const apiSource = await readFile(path.resolve('src/api.ts'), 'utf8');
+  const serviceSource = await readFile(path.resolve('../valley_mods_manager/service.py'), 'utf8');
+  const actionSource = await readFile(path.resolve('../valley_mods_manager/actions.py'), 'utf8');
+
+  assert.match(apiSource, /API 未连接/);
+  assert.match(serviceSource, /扫描完成/);
+  assert.match(serviceSource, /计划已阻止/);
+  assert.match(actionSource, /计划已阻止/);
+  assert.match(appSource, /操作失败'/);
+  assert.match(appSource, /选择目录失败'/);
+  assert.match(appSource, /无法生成操作计划'/);
+  assert.match(appSource, /配置组名称不能为空'/);
+  assert.equal(apiSource.includes('未连接到桌面 API'), false);
+  assert.equal(serviceSource.includes('已扫描 {len(self.scan.nodes)} 个组件'), false);
+  assert.equal(serviceSource.includes('{len(self.scan.top_dirs)} 个顶层模组组；'), false);
+  assert.equal(serviceSource.includes('操作计划已被阻止，不能应用'), false);
+  assert.equal(actionSource.includes('操作计划已被阻止，不能应用'), false);
+});
+
+test('graph view omits background grid lines', async () => {
+  const source = await readFile(path.resolve('src/components/GraphView.tsx'), 'utf8');
+
+  assert.equal(source.includes('grid-layer'), false);
+  assert.equal(source.includes('<line'), false);
+});
+
+test('graph view renders a fixed legend for node and edge semantics', async () => {
+  const source = await readFile(path.resolve('src/components/GraphView.tsx'), 'utf8');
+  const styles = await readFile(path.resolve('src/styles.css'), 'utf8');
+
+  assert.match(source, /<GraphLegend \/>/);
+  assert.match(source, /className="graph-legend"/);
+  assert.match(source, /节点颜色/);
+  assert.match(source, /路径颜色/);
+  assert.match(source, /实线必需/);
+  assert.match(source, /虚线可选/);
+  assert.match(source, /箭头上游到下游/);
+  assert.match(styles, /\.graph-stage/);
+  assert.match(styles, /\.graph-legend/);
+  assert.match(styles, /pointer-events: none/);
+  assert.match(styles, /\.legend-node\.risk/);
+  assert.match(styles, /\.legend-edge\.optional/);
+});
+
+test('topbar path field and details panel use denser sizing', async () => {
+  const styles = await readFile(path.resolve('src/styles.css'), 'utf8');
+
+  assert.match(styles, /\.app-shell \{[\s\S]*grid-template-rows: 46px 1fr/);
+  assert.match(styles, /\.topbar \{[\s\S]*padding: 6px 12px/);
+  assert.match(styles, /\.path-field \{[\s\S]*flex: 1/);
+  assert.equal(styles.includes('max-width: clamp(520px, 58vw, 1120px)'), false);
+  assert.match(styles, /\.path-label \{[\s\S]*font-size: 12px/);
+  assert.match(styles, /\.path-field input[\s\S]*height: 28px/);
+  assert.match(styles, /\.path-field input[\s\S]*font-size: 13px/);
+  assert.match(styles, /\.details-section \{[\s\S]*font-size: 12px/);
+  assert.match(styles, /\.details-section h2 \{[\s\S]*font-size: 14px/);
+  assert.match(styles, /\.info-rows dd[\s\S]*font-size: 12px/);
+});
+
+test('single-component packages cannot drill into component detail from the sidebar', async () => {
+  const source = await readFile(path.resolve('src/components/PackageList.tsx'), 'utf8');
+
+  assert.match(source, /const canSelectComponents = componentCount > 1/);
+  assert.match(source, /disabled=\{!canSelectComponents\}/);
+  assert.match(source, /if \(canSelectComponents\) onSelectComponent/);
+});
+
+test('graph selection scrolls the sidebar package row into view', async () => {
+  const source = await readFile(path.resolve('src/App.tsx'), 'utf8');
+
+  assert.match(source, /packageRowRefs/);
+  assert.match(source, /scrollIntoView/);
+  assert.match(source, /block: 'nearest'/);
+});
+
+test('details panel uses a single preview state switch', async () => {
+  const source = await readFile(path.resolve('src/components/DetailsPanel.tsx'), 'utf8');
+  const styles = await readFile(path.resolve('src/styles.css'), 'utf8');
+  const oldDisableLabel = ['预览', '关闭'].join('');
+  const oldEnableLabel = ['预览', '启用'].join('');
+
+  assert.equal(source.includes(oldDisableLabel), false);
+  assert.equal(source.includes(oldEnableLabel), false);
+  assert.match(source, /function PreviewStateSwitch/);
+  assert.match(source, /enabled=\{selectedPackage\.enabled\}/);
+  assert.match(source, /enabled=\{node\.enabled\}/);
+  assert.match(source, /onClick=\{enabled \? onDisable : undefined\}/);
+  assert.match(source, /onClick=\{enabled \? undefined : onEnable\}/);
+  assert.match(source, /disabled=\{!enabled\}/);
+  assert.match(source, /disabled=\{enabled\}/);
+  assert.match(source, /仅预览，不直接执行/);
+  assert.match(styles, /\.detail-state-row/);
+  assert.match(styles, /\.preview-state-switch/);
+  assert.equal(styles.includes('detail-action-button'), false);
 });

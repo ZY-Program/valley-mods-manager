@@ -117,7 +117,6 @@ export type Summary = {
   missing_optional_count: number;
   disabled_required_count: number;
   smapi: { installed: boolean } | null;
-  vortex: { deployment_method?: string } | null;
 };
 
 export type ParseError = {
@@ -135,6 +134,7 @@ export type AppState = {
   nodes: ModNode[];
   top_dirs: TopDir[];
   packages: PackageSummary[];
+  graph_packages: PackageSummary[];
   layout: Layout | null;
   total_package_count: number;
   profiles: Profile[];
@@ -202,6 +202,9 @@ declare global {
   interface Window {
     pywebview?: {
       api: ValleyWireApi;
+    };
+    chrome?: {
+      webview?: unknown;
     };
   }
 }

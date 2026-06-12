@@ -45,6 +45,7 @@ def build_view_model(
             "nodes": [],
             "top_dirs": [],
             "packages": [],
+            "graph_packages": [],
             "layout": None,
             "total_package_count": 0,
             "profiles": profiles_dto(profiles),
@@ -55,6 +56,13 @@ def build_view_model(
     layout = build_route_graph_layout(scan, match_uids=matches)
     pkg_layout = build_package_route_graph_layout(scan, match_uids=matches)
     packages = build_package_summaries(scan, layout.route, matches, pkg_layout.package_route)
+    graph_packages = build_package_summaries(
+        scan,
+        layout.route,
+        matches,
+        pkg_layout.package_route,
+        include_unmatched=True,
+    )
     return {
         "game_path": str(scan.game_path or game_path),
         "mods_path": str(scan.mods_path),
@@ -74,6 +82,7 @@ def build_view_model(
             for state in sorted(scan.top_dirs.values(), key=lambda item: item.key.lower())
         ],
         "packages": [package_dto(summary) for summary in packages],
+        "graph_packages": [package_dto(summary) for summary in graph_packages],
         "layout": layout_dto(pkg_layout),
         "total_package_count": len(scan.top_dirs),
         "profiles": profiles_dto(profiles),
@@ -123,7 +132,6 @@ def summary_dto(scan: ScanResult | None) -> dict[str, Any]:
         "missing_optional_count": missing_optional,
         "disabled_required_count": disabled_required,
         "smapi": scan.smapi.to_dict() if scan.smapi else None,
-        "vortex": scan.vortex.to_dict() if scan.vortex else None,
     }
 
 
@@ -136,7 +144,6 @@ def empty_summary_dto() -> dict[str, Any]:
         "missing_optional_count": 0,
         "disabled_required_count": 0,
         "smapi": None,
-        "vortex": None,
     }
 
 

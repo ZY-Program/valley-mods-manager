@@ -47,6 +47,7 @@ def build_package_summaries(
     route: RouteGraphInfo | None,
     match_uids: set[str] | frozenset[str] | None = None,
     pkg_route: PackageRouteGraphInfo | None = None,
+    include_unmatched: bool = False,
 ) -> tuple[PackageSummary, ...]:
     matches = set(match_uids) if match_uids is not None else set(scan.nodes)
     node_layers = _dependency_layer_map(scan, include_optional=True)
@@ -63,7 +64,7 @@ def build_package_summaries(
             continue
 
         matched_uids = frozenset(uid for uid in node_uids if uid in matches)
-        if not matched_uids:
+        if not matched_uids and not include_unmatched:
             continue
 
         node_uid_set = set(node_uids)
@@ -138,7 +139,8 @@ def choose_package_representative(
 def _package_type_badges(nodes: list[ModNode]) -> tuple[str, ...]:
     has_dll = any(node.has_dll for node in nodes)
     has_content_pack = any(node.is_content_pack for node in nodes)
-    has_disabled = any(not node.enabled for node in nodes)
+    top_disabled = any(node.top_dir_actual.startswith(".") for node in nodes)
+    has_disabled_component = any(not node.enabled and not node.top_dir_actual.startswith(".") for node in nodes)
     has_risk = any(_is_risk_node(node) for node in nodes)
     if has_dll and has_content_pack:
         package_type = "混合包"
@@ -152,8 +154,10 @@ def _package_type_badges(nodes: list[ModNode]) -> tuple[str, ...]:
     badges = [package_type]
     if has_risk:
         badges.append("风险")
-    if has_disabled:
+    if top_disabled:
         badges.append("禁用")
+    if has_disabled_component:
+        badges.append("含禁用组件")
     return tuple(badges)
 
 

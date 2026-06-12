@@ -58,24 +58,6 @@ class ParseError:
 
 
 @dataclass
-class VortexInfo:
-    path: Path
-    deployment_method: str | None
-    staging_path: str | None
-    target_path: str | None
-    file_count: int
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "path": str(self.path),
-            "deployment_method": self.deployment_method,
-            "staging_path": self.staging_path,
-            "target_path": self.target_path,
-            "file_count": self.file_count,
-        }
-
-
-@dataclass
 class SmapiInfo:
     game_path: Path
     executable_path: Path | None
@@ -104,7 +86,6 @@ class ScanResult:
     parse_errors: list[ParseError]
     game_path: Path | None = None
     smapi: SmapiInfo | None = None
-    vortex: VortexInfo | None = None
 
     def nodes_for_top(self, top_key: str) -> list[ModNode]:
         state = self.top_dirs.get(top_key)

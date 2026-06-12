@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type MutableRefObject, type PointerEvent, type WheelEvent } from 'react';
-import { centerPanForRect } from '../graphViewport';
-import { EDGE_NODE_CLEARANCE, edgeColor, edgeTone, VIRTUAL_SMAPI_UID } from '../graphPresentation';
+import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type PointerEvent, type SetStateAction, type WheelEvent } from 'react';
+import { MAX_GRAPH_ZOOM, MIN_GRAPH_ZOOM, centerPanForRect, fitGraphViewForRects } from '../graphViewport';
+import { EDGE_NODE_CLEARANCE, edgeColor, edgeTone } from '../graphPresentation';
 import type { AppState, GraphRect, PackageRouteEdge, PackageSummary } from '../types';
 
 export function GraphView({
@@ -9,6 +9,7 @@ export function GraphView({
   rectMap,
   selectedKey,
   selectionRequest,
+  viewResetRequest,
   relatedKeys,
   zoom,
   pan,
@@ -23,12 +24,13 @@ export function GraphView({
   rectMap: Map<string, GraphRect>;
   selectedKey: string | null;
   selectionRequest: number;
+  viewResetRequest: number;
   relatedKeys: Set<string>;
   zoom: number;
   pan: { x: number; y: number };
   dragRef: MutableRefObject<{ x: number; y: number } | null>;
   setZoom: (zoom: number) => void;
-  setPan: (pan: { x: number; y: number }) => void;
+  setPan: Dispatch<SetStateAction<{ x: number; y: number }>>;
   selectPackage: (key: string) => void;
   clearSelection: () => void;
 }) {
@@ -45,6 +47,20 @@ export function GraphView({
   useEffect(() => {
     latestZoom.current = zoom;
   }, [zoom]);
+
+  useEffect(() => {
+    if (!layout || !route) return;
+    const svg = svgRef.current;
+    if (!svg) return;
+    const viewport = svg.getBoundingClientRect();
+    if (viewport.width <= 0 || viewport.height <= 0) return;
+
+    const nextView = fitGraphViewForRects(layout.rects, viewport);
+    latestZoom.current = nextView.zoom;
+    setSmoothPan(true);
+    setZoom(nextView.zoom);
+    setPan(nextView.pan);
+  }, [layout?.width, layout?.height, layout?.rects.length, setPan, setZoom, viewResetRequest]);
 
   useEffect(() => {
     if (!selectedKey) return;
@@ -71,7 +87,7 @@ export function GraphView({
       pointerRef.current.moved = true;
     }
     dragRef.current = { x: event.clientX, y: event.clientY };
-    setPan({ x: pan.x + dx, y: pan.y + dy });
+    setPan((currentPan) => ({ x: currentPan.x + dx, y: currentPan.y + dy }));
   }
 
   function onWheel(event: WheelEvent<SVGSVGElement>) {
@@ -81,15 +97,17 @@ export function GraphView({
     const screenX = event.clientX - rect.left;
     const screenY = event.clientY - rect.top;
     const factor = event.deltaY < 0 ? 1.14 : 1 / 1.14;
-    const nextZoom = Math.min(2.4, Math.max(0.45, zoom * factor));
+    const nextZoom = Math.min(MAX_GRAPH_ZOOM, Math.max(MIN_GRAPH_ZOOM, zoom * factor));
     if (nextZoom === zoom) return;
 
-    const worldX = (screenX - pan.x) / zoom;
-    const worldY = (screenY - pan.y) / zoom;
     setZoom(nextZoom);
-    setPan({
-      x: screenX - worldX * nextZoom,
-      y: screenY - worldY * nextZoom
+    setPan((currentPan) => {
+      const worldX = (screenX - currentPan.x) / zoom;
+      const worldY = (screenY - currentPan.y) / zoom;
+      return {
+        x: screenX - worldX * nextZoom,
+        y: screenY - worldY * nextZoom
+      };
     });
   }
 
@@ -102,7 +120,8 @@ export function GraphView({
   }
 
   return (
-    <svg
+    <div className="graph-stage">
+      <svg
       ref={svgRef}
       className="graph-svg"
       role="img"
@@ -144,11 +163,6 @@ export function GraphView({
         className={smoothPan ? 'graph-content smooth-pan' : 'graph-content'}
         style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
       >
-        <g className="grid-layer">
-          {Array.from({ length: 12 }).map((_, index) => (
-            <line key={index} x1={index * 180} y1={0} x2={index * 180} y2={Math.max(layout.height, 720)} />
-          ))}
-        </g>
         {route.edges.map((edge, index) => (
           <GraphEdge
             key={`${edge.source_key}-${edge.target_key}-${index}`}
@@ -181,8 +195,42 @@ export function GraphView({
             );
           })}
       </g>
-    </svg>
+      </svg>
+      <GraphLegend />
+    </div>
   );
+}
+
+function GraphLegend() {
+  return (
+    <aside className="graph-legend" aria-label="依赖路线图图例">
+      <strong>图例</strong>
+      <div className="graph-legend-group" aria-label="节点颜色">
+        <span className="graph-legend-item"><span className="legend-node" />启用节点</span>
+        <span className="graph-legend-item"><span className="legend-node leaf" />无下游</span>
+        <span className="graph-legend-item"><span className="legend-node risk" />风险</span>
+        <span className="graph-legend-item"><span className="legend-node disabled" />禁用</span>
+        <span className="graph-legend-item"><span className="legend-node selected" />当前选中</span>
+      </div>
+      <div className="graph-legend-group" aria-label="路径颜色">
+        <span className="graph-legend-item"><span className="legend-edge" />普通依赖</span>
+        <span className="graph-legend-item"><span className="legend-edge leaf" />指向无下游</span>
+        <span className="graph-legend-item"><span className="legend-edge risk" />指向风险</span>
+        <span className="graph-legend-item"><span className="legend-edge disabled" />连接禁用</span>
+      </div>
+      <div className="graph-legend-group" aria-label="路径种类">
+        <span className="graph-legend-item"><span className="legend-edge" />实线必需</span>
+        <span className="graph-legend-item"><span className="legend-edge optional" />虚线可选</span>
+        <span className="graph-legend-item">箭头上游到下游</span>
+      </div>
+    </aside>
+  );
+}
+
+function graphNodeLabel(label: string, limit = 24) {
+  const normalized = label.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= limit) return normalized;
+  return `${normalized.slice(0, Math.max(1, limit - 3))}...`;
 }
 
 function GraphEdge({
@@ -211,7 +259,7 @@ function GraphEdge({
   const marker = `url(#arrow-${tone})`;
   const opacity = dimmed ? 0.14 : emphasized ? 0.9 : 0.62;
   const strokeWidth = emphasized ? 2.6 : 1.45;
-  const handle = Math.max(48, Math.abs(endX - startX) * 0.52);
+  const handle = Math.max(42, Math.abs(endX - startX) * 0.42);
   const path = `M ${startX} ${startY} C ${startX + direction * handle} ${startY}, ${endX - direction * handle} ${endY}, ${endX} ${endY}`;
   return (
     <path
@@ -249,6 +297,7 @@ function PackageNode({
   const disabled = pkg ? !pkg.enabled : false;
   const leaf = Boolean(pkg && pkg.inter_downstream_keys.length === 0);
   const componentCount = pkg?.node_uids.length ?? 0;
+  const displayLabel = graphNodeLabel(label);
   const classes = ['graph-node', role, leaf ? 'leaf' : '', selected ? 'selected' : '', risk ? 'risk' : '', disabled ? 'disabled' : '', virtual ? 'virtual' : '']
     .filter(Boolean)
     .join(' ');
@@ -257,10 +306,11 @@ function PackageNode({
       event.stopPropagation();
       onSelect();
     }}>
-      {selected ? <circle className="selection-ring" cx={rect.center_x} cy={rect.center_y} r={25} /> : null}
-      <circle className="node-dot" cx={rect.center_x} cy={rect.center_y} r={17} />
-      <text x={rect.center_x + 28} y={rect.center_y + 5}>
-        {label}
+      <title>{label}</title>
+      {selected ? <circle className="selection-ring" cx={rect.center_x} cy={rect.center_y} r={24} /> : null}
+      <circle className="node-dot" cx={rect.center_x} cy={rect.center_y} r={16} />
+      <text x={rect.center_x + 26} y={rect.center_y + 5}>
+        {displayLabel}
       </text>
       {risk ? (
         <text className="risk-mark" x={rect.center_x - 4} y={rect.center_y + 5}>!</text>

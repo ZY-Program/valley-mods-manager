@@ -81,6 +81,10 @@ export function componentType(node: ModNode) {
   return '普通内容';
 }
 
+export function dependentRequirement(dependent: ModNode, dependencyUid: string) {
+  return dependent.dependencies.find((dep) => dep.unique_id === dependencyUid)?.required ?? true;
+}
+
 function sortChipItems(values: PackageChipItem[]) {
   return values.sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN', { sensitivity: 'base' }));
 }

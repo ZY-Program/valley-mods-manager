@@ -179,7 +179,9 @@ class ActionPlanner:
                 destination = self.scan.mods_path / f".{top_key}"
                 action = "disable"
 
-            if destination.exists() and source.resolve() != destination.resolve():
+            if source.resolve() == destination.resolve():
+                continue
+            if destination.exists():
                 plan.blocked = True
                 plan.warnings.append(f"目标文件夹已存在，无法改名：{destination}")
                 continue
@@ -189,8 +191,6 @@ class ActionPlanner:
     def _add_safety_warnings(self, plan: ActionPlan) -> None:
         if not plan.operations:
             return
-        if self.scan.vortex and self.scan.vortex.deployment_method == "hardlink_activator":
-            plan.warnings.append("检测到 Vortex hardlink 部署；Vortex 重新部署可能覆盖本工具的启停状态。")
         if not os.access(self.scan.mods_path, os.W_OK):
             plan.warnings.append(f"当前用户可能没有写入权限：{self.scan.mods_path}")
         if is_game_running():
@@ -200,7 +200,7 @@ class ActionPlanner:
 
 def apply_action_plan(plan: ActionPlan) -> None:
     if plan.blocked:
-        raise RuntimeError("操作计划已被阻止，不能应用。")
+        raise RuntimeError("计划已阻止")
     if is_game_running():
         raise RuntimeError("检测到 Stardew Valley 或 SMAPI 正在运行，不能应用变更。")
     for operation in plan.operations:

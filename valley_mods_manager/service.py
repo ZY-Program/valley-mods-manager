@@ -30,7 +30,7 @@ class ValleyService:
     def load_app(self) -> dict[str, Any]:
         if self.game_path:
             return self._scan_path(self.game_path)
-        return self._ok_state(message="请选择 Stardew Valley 游戏目录。")
+        return self._ok_state(message="请选择 Stardew Valley 游戏目录")
 
     def scan_game(self, request: Mapping[str, Any] | None) -> dict[str, Any]:
         request = self._request(request)
@@ -51,18 +51,18 @@ class ValleyService:
 
     def save_profile(self, request: Mapping[str, Any] | None) -> dict[str, Any]:
         if not self.scan:
-            return self._error("请先扫描游戏目录。")
+            return self._error("请先扫描游戏目录")
         request = self._request(request)
         profile_name = str(request.get("name") or "").strip()
         if not profile_name:
-            return self._error("配置组名称不能为空。")
+            return self._error("配置组名称不能为空")
         profile = Profile.from_scan(name=profile_name, scan=self.scan)
         self.store.save_profile(profile)
-        return self._ok_state(message=f"配置组已保存：{profile.name}")
+        return self._ok_state(message=f"配置组已保存 {profile.name}")
 
     def preview_action(self, request: Mapping[str, Any] | None) -> dict[str, Any]:
         if not self.scan or not self.planner:
-            return self._error("请先扫描游戏目录。")
+            return self._error("请先扫描游戏目录")
 
         request = self._request(request)
         kind = str(request.get("kind") or "")
@@ -73,34 +73,34 @@ class ValleyService:
             return self._plan_response(self.planner.enable_top(target))
         if kind == "apply_profile":
             return self._plan_apply_profile(target)
-        return self._error("未知操作类型。")
+        return self._error("未知操作类型")
 
     def apply_plan(self, request: Mapping[str, Any] | None) -> dict[str, Any]:
         if not self.scan:
-            return self._error("请先扫描游戏目录。")
+            return self._error("请先扫描游戏目录")
         request = self._request(request)
         entry = self.pending_plans.pop(str(request.get("plan_id") or ""), None)
         if not entry:
-            return self._error("操作计划不存在或已失效。")
+            return self._error("操作计划不存在或已失效")
 
         plan, snapshot_reason = entry
         if plan.blocked:
-            return self._error("操作计划已被阻止，不能应用。")
+            return self._error("计划已阻止")
         try:
             self.store.save_snapshot(self.scan, snapshot_reason)
             apply_action_plan(plan)
             if not self.game_path:
-                return self._ok_state(message="操作已应用。")
-            return self._scan_path(self.game_path, message="操作已应用。")
+                return self._ok_state(message="操作已应用")
+            return self._scan_path(self.game_path, message="操作已应用")
         except Exception as exc:  # noqa: BLE001 - surface filesystem failures to UI.
             return self._error(str(exc))
 
     def _scan_path(self, game_path: str, message: str | None = None) -> dict[str, Any]:
         if not game_path:
-            return self._error("请选择有效的 Stardew Valley 游戏根目录。")
+            return self._error("请选择有效的 Stardew Valley 游戏根目录")
         path = Path(game_path)
         if not path.exists() or not path.is_dir():
-            return self._error("请选择有效的 Stardew Valley 游戏根目录。")
+            return self._error("请选择有效的 Stardew Valley 游戏根目录")
         try:
             self.scan = scan_game_path(path)
             self.planner = ActionPlanner(self.scan)
@@ -124,10 +124,10 @@ class ValleyService:
     def _plan_apply_profile(self, name: str) -> dict[str, Any]:
         profile = self.store.data.profiles.get(name)
         if not profile:
-            return self._error("请选择一个配置组。")
+            return self._error("请选择一个配置组")
         plan = self.planner.apply_profile(profile) if self.planner else None
         if plan is None:
-            return self._error("请先扫描游戏目录。")
+            return self._error("请先扫描游戏目录")
         if self.scan and Path(profile.mods_path) != self.scan.mods_path:
             plan.warnings.append("该配置组来自另一个 Mods 目录，请确认后再应用。")
         return self._plan_response(plan, snapshot_reason=f"应用配置组前：{profile.name}")
@@ -163,5 +163,4 @@ class ValleyService:
     def _scan_message(self) -> str:
         if not self.scan:
             return ""
-        smapi_status = "已检测到 SMAPI" if self.scan.smapi and self.scan.smapi.installed else "未检测到 SMAPI"
-        return f"已扫描 {len(self.scan.nodes)} 个组件，{len(self.scan.top_dirs)} 个顶层模组组；{smapi_status}。"
+        return "扫描完成"

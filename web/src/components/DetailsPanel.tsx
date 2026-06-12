@@ -1,7 +1,6 @@
-import { ArrowLeft, Power, PowerOff } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import { VIRTUAL_SMAPI_UID } from '../graphPresentation';
-import { buildPackageExpansion, componentType, nodeLabel } from '../packageExpansion';
+import { buildPackageExpansion, componentType, dependentRequirement, nodeLabel } from '../packageExpansion';
 import type { AppState, ModNode, PackageSummary } from '../types';
 import { InfoRows, IssueList, StatusBadge } from './CommonUi';
 
@@ -9,30 +8,31 @@ export function DetailsPanel({
   state,
   selectedPackageKey,
   selectedPackage,
-  packages,
+  selectedComponentUid,
+  selectedComponent,
   nodeMap,
+  onSelectComponent,
+  onClearComponent,
   onDisable,
   onEnable
 }: {
   state: AppState | null;
   selectedPackageKey: string | null;
   selectedPackage: PackageSummary | null;
-  packages: PackageSummary[];
+  selectedComponentUid: string | null;
+  selectedComponent: ModNode | null;
   nodeMap: Map<string, ModNode>;
+  onSelectComponent: (uid: string) => void;
+  onClearComponent: () => void;
   onDisable: () => void;
   onEnable: () => void;
 }) {
-  const [drillDownUid, setDrillDownUid] = useState<string | null>(null);
   const isVirtual = selectedPackageKey === VIRTUAL_SMAPI_UID;
-
-  useEffect(() => {
-    setDrillDownUid(null);
-  }, [selectedPackage?.top_key]);
 
   if (isVirtual) {
     const route = state?.layout?.package_route;
     return (
-      <section className="details-section">
+      <section className="details-section overview-section">
         <h2>SMAPI</h2>
         <p className="muted">路线入口</p>
         <InfoRows rows={[['连接主干', String(route?.trunk_roots.length ?? 0)], ['游戏目录', state?.game_path || '未设置']]} />
@@ -40,26 +40,22 @@ export function DetailsPanel({
     );
   }
 
-  if (selectedPackage) {
-    if (drillDownUid) {
-      const node = nodeMap.get(drillDownUid);
-      if (node) {
-        return <ComponentDetail node={node} selectedPackage={selectedPackage} nodeMap={nodeMap} onBack={() => setDrillDownUid(null)} />;
-      }
-    }
+  if (selectedPackage && selectedComponentUid && selectedComponent) {
+    return <ComponentDetail node={selectedComponent} selectedPackage={selectedPackage} nodeMap={nodeMap} onBack={onClearComponent} onDisable={onDisable} onEnable={onEnable} />;
+  }
 
-    return <PackageOverview selectedPackage={selectedPackage} packages={packages} nodeMap={nodeMap} onDisable={onDisable} onEnable={onEnable} onSelectComponent={setDrillDownUid} />;
+  if (selectedPackage) {
+    return <PackageOverview selectedPackage={selectedPackage} nodeMap={nodeMap} onDisable={onDisable} onEnable={onEnable} onSelectComponent={onSelectComponent} />;
   }
 
   return (
-    <section className="details-section">
+    <section className="details-section overview-section">
       <h2>概览</h2>
       <InfoRows
         rows={[
           ['组件', String(state?.summary.manifest_count ?? 0)],
           ['顶层模组组', String(state?.summary.top_dir_count ?? 0)],
-          ['SMAPI', state?.summary.smapi && state.summary.smapi.installed ? '已检测到' : '未检测到'],
-          ['Vortex', state?.summary.vortex ? '已检测到' : '未检测到']
+          ['SMAPI', state?.summary.smapi && state.summary.smapi.installed ? '已检测到' : '未检测到']
         ]}
       />
       {state?.parse_errors.length ? <IssueList title="解析错误" values={state.parse_errors.map((item) => `${item.path}: ${item.message}`)} /> : null}
@@ -69,14 +65,12 @@ export function DetailsPanel({
 
 function PackageOverview({
   selectedPackage,
-  packages,
   nodeMap,
   onDisable,
   onEnable,
   onSelectComponent
 }: {
   selectedPackage: PackageSummary;
-  packages: PackageSummary[];
   nodeMap: Map<string, ModNode>;
   onDisable: () => void;
   onEnable: () => void;
@@ -101,7 +95,7 @@ function PackageOverview({
   }));
 
   return (
-    <section className="details-section">
+    <section className="details-section detail-content">
       <div className="details-heading">
         <h2>{selectedPackage.label}</h2>
         <StatusBadge enabled={selectedPackage.enabled} />
@@ -114,16 +108,7 @@ function PackageOverview({
           ['路线', selectedPackage.route_badge]
         ]}
       />
-      <div className="action-row">
-        <button className="action-button danger" onClick={onDisable}>
-          <PowerOff size={16} />
-          <span>预览关闭</span>
-        </button>
-        <button className="action-button" onClick={onEnable}>
-          <Power size={16} />
-          <span>预览启用</span>
-        </button>
-      </div>
+      <PreviewStateSwitch enabled={selectedPackage.enabled} onDisable={onDisable} onEnable={onEnable} />
       {componentNames.length > 1 ? (
         <div className="issue-list">
           <h3>包内组件</h3>
@@ -171,12 +156,16 @@ function ComponentDetail({
   node,
   selectedPackage,
   nodeMap,
-  onBack
+  onBack,
+  onDisable,
+  onEnable
 }: {
   node: ModNode;
   selectedPackage: PackageSummary;
   nodeMap: Map<string, ModNode>;
   onBack: () => void;
+  onDisable: () => void;
+  onEnable: () => void;
 }) {
   const depItems = node.dependencies.map((dep) => {
     const depNode = nodeMap.get(dep.unique_id);
@@ -190,15 +179,18 @@ function ComponentDetail({
       notInstalled
     };
   });
-  const dependentItems = node.dependents.map((uid) => ({
-    label: uid,
-    required: true,
-    disabled: false,
-    notInstalled: false
-  }));
+  const dependentItems = node.dependents.map((uid) => {
+    const dependentNode = nodeMap.get(uid);
+    return {
+      label: uid,
+      required: dependentNode ? dependentRequirement(dependentNode, node.unique_id) : true,
+      disabled: false,
+      notInstalled: false
+    };
+  });
 
   return (
-    <section className="details-section">
+    <section className="details-section detail-content">
       <button className="back-button" onClick={onBack}>
         <ArrowLeft size={14} />
         <span>返回 {selectedPackage.label}</span>
@@ -216,8 +208,42 @@ function ComponentDetail({
           ['路线', selectedPackage.route_badge]
         ]}
       />
+      <PreviewStateSwitch enabled={node.enabled} onDisable={onDisable} onEnable={onEnable} />
       {depItems.length ? <StyledIssueList title="上游" items={depItems} /> : null}
       {dependentItems.length ? <StyledIssueList title="下游" items={dependentItems} /> : null}
     </section>
+  );
+}
+
+function PreviewStateSwitch({ enabled, onDisable, onEnable }: { enabled: boolean; onDisable: () => void; onEnable: () => void }) {
+  return (
+    <dl className="detail-state-row" aria-label="启用状态预览">
+      <div>
+        <dt>启用状态</dt>
+        <dd>
+          <div className="preview-state-switch" role="group" aria-label="状态切换预览">
+            <button
+              type="button"
+              className={`preview-state-option off ${enabled ? '' : 'is-active'}`}
+              onClick={enabled ? onDisable : undefined}
+              disabled={!enabled}
+              aria-pressed={!enabled}
+            >
+              关闭
+            </button>
+            <button
+              type="button"
+              className={`preview-state-option on ${enabled ? 'is-active' : ''}`}
+              onClick={enabled ? undefined : onEnable}
+              disabled={enabled}
+              aria-pressed={enabled}
+            >
+              启用
+            </button>
+          </div>
+          <span className="preview-state-note">仅预览，不直接执行</span>
+        </dd>
+      </div>
+    </dl>
   );
 }

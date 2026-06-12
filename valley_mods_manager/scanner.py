@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 from typing import Any, Iterable
 
 from .jsonc import loads_jsonc
-from .models import DependencyRef, ModNode, ParseError, ScanResult, SmapiInfo, TopDirState, VortexInfo
+from .models import DependencyRef, ModNode, ParseError, ScanResult, SmapiInfo, TopDirState
 
 try:
     import winreg
@@ -78,17 +77,17 @@ def _scan_paths(mods_path: Path, game_path: Path | None) -> ScanResult:
             node.unique_id = f"{node.unique_id}#{len(nodes)}"
 
         nodes[node.unique_id] = node
+        top_enabled = not node.top_dir_actual.startswith(".")
         state = top_dirs.setdefault(
             node.top_dir_key,
             TopDirState(
                 key=node.top_dir_key,
                 actual_name=node.top_dir_actual,
                 path=node.top_path,
-                enabled=node.enabled,
+                enabled=top_enabled,
             ),
         )
         state.node_ids.add(node.unique_id)
-        state.enabled = state.enabled and node.enabled
 
     smapi = _detect_smapi(game_path) if game_path else None
     _canonicalize_dependency_ids(nodes)
@@ -101,7 +100,6 @@ def _scan_paths(mods_path: Path, game_path: Path | None) -> ScanResult:
         parse_errors=parse_errors,
         game_path=game_path,
         smapi=smapi,
-        vortex=_detect_vortex(root),
     )
 
 
@@ -305,24 +303,6 @@ def _compute_layers(nodes: dict[str, ModNode]) -> None:
 
     for uid, node in nodes.items():
         node.layer = layer_for(uid)
-
-
-def _detect_vortex(mods_path: Path) -> VortexInfo | None:
-    deployment = mods_path / "vortex.deployment.json"
-    if not deployment.exists():
-        return None
-    try:
-        data = json.loads(deployment.read_text(encoding="utf-8", errors="replace"))
-        files = data.get("files") or []
-        return VortexInfo(
-            path=deployment,
-            deployment_method=data.get("deploymentMethod"),
-            staging_path=data.get("stagingPath"),
-            target_path=data.get("targetPath"),
-            file_count=len(files) if isinstance(files, list) else 0,
-        )
-    except Exception:  # noqa: BLE001 - Vortex detection is non-critical.
-        return VortexInfo(path=deployment, deployment_method=None, staging_path=None, target_path=None, file_count=0)
 
 
 def _detect_smapi(game_path: Path) -> SmapiInfo:

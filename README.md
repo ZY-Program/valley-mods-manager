@@ -11,7 +11,6 @@ Windows 桌面工具，用于扫描 Stardew Valley 游戏根目录下的 `Mods` 
 - 关闭基础模组前先预览必需依赖的级联关闭范围。
 - 支持保存和应用配置组。
 - 应用变更前保存快照到 `%APPDATA%\ValleyModsManager\state.json`。
-- 检测 Vortex hardlink 部署并提示风险。
 - 从游戏根目录检测 SMAPI 痕迹，并在路线图中作为普通组件节点显示。
 
 ## 开发运行
