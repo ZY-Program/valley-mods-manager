@@ -27,7 +27,7 @@ from valley_mods_manager.graph_layout import (
 from valley_mods_manager.jsonc import loads_jsonc
 from valley_mods_manager.package_summary import build_package_summaries
 from valley_mods_manager.scanner import SMAPI_NODE_UID, scan_game, scan_mods
-from valley_mods_manager.state import Profile, StateStore
+from valley_mods_manager.state import ModScheme, StateStore
 from valley_mods_manager.web_api import WebApi
 
 
@@ -145,7 +145,7 @@ class ScannerAndActionsTests(unittest.TestCase):
             pkg_layout = build_package_route_graph_layout(result)
             summaries = build_package_summaries(result, layout.route, pkg_route=pkg_layout.package_route)
             bundle = next(summary for summary in summaries if summary.top_key == "Bundle")
-            profile = Profile.from_scan("nested", result)
+            scheme = ModScheme.from_scan("nested", result)
             enable_plan = ActionPlanner(result).enable_top("Bundle")
 
             self.assertTrue(result.top_dirs["Bundle"].enabled)
@@ -153,8 +153,8 @@ class ScannerAndActionsTests(unittest.TestCase):
             self.assertTrue(bundle.enabled)
             self.assertIn("含禁用组件", bundle.type_badges)
             self.assertNotIn("禁用", bundle.type_badges)
-            self.assertIn("Bundle", profile.enabled_top_dirs)
-            self.assertNotIn("Bundle", profile.disabled_top_dirs)
+            self.assertIn("Bundle", scheme.enabled_top_dirs)
+            self.assertNotIn("Bundle", scheme.disabled_top_dirs)
             self.assertFalse(any(op.top_dir_key == "Bundle" for op in enable_plan.operations))
 
     @patch("valley_mods_manager.actions.is_game_running", return_value=False)
@@ -180,7 +180,7 @@ class ScannerAndActionsTests(unittest.TestCase):
             self.assertNotIn("hardlink", warning_text)
 
     @patch("valley_mods_manager.actions.is_game_running", return_value=False)
-    def test_disable_spacecore_cascades_to_required_dependents(self, _running: object) -> None:
+    def test_disable_upstream_does_not_cascade_to_dependents_but_warns(self, _running: object) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_manifest(root / "ContentPatcher", "Pathoschild.ContentPatcher", "Content Patcher")
@@ -202,35 +202,120 @@ class ScannerAndActionsTests(unittest.TestCase):
             plan = ActionPlanner(result).disable_top("SpaceCore")
 
             self.assertFalse(plan.blocked)
-            self.assertIn("Ridgeside Village", plan.affected_top_dirs)
+            self.assertEqual(plan.affected_top_dirs, {"SpaceCore"})
+            self.assertNotIn("Ridgeside Village", plan.affected_top_dirs)
             self.assertNotIn("MEEP", plan.affected_top_dirs)
             self.assertIn("Mapping Extensions and Extra Properties", plan.optional_impacted)
+            self.assertTrue(any("Ridgeside Village" in warning for warning in plan.warnings))
 
             apply_action_plan(plan)
             self.assertFalse((root / "SpaceCore").exists())
             self.assertTrue((root / ".SpaceCore").exists())
-            self.assertTrue((root / ".Ridgeside Village").exists())
+            self.assertTrue((root / "Ridgeside Village").exists())
             self.assertTrue((root / "MEEP").exists())
 
     @patch("valley_mods_manager.actions.is_game_running", return_value=False)
-    def test_profile_plan_enables_and_disables_expected_top_dirs(self, _running: object) -> None:
+    def test_disable_downstream_reclaims_unused_required_and_optional_upstream(self, _running: object) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_manifest(root / "Core", "Example.Core", "Core")
+            _write_manifest(root / "OptionalCore", "Example.OptionalCore", "Optional Core")
+            _write_manifest(root / "Middle", "Example.Middle", "Middle", dependencies=[{"UniqueID": "Example.Core"}])
+            _write_manifest(
+                root / "Leaf",
+                "Example.Leaf",
+                "Leaf",
+                dependencies=[
+                    {"UniqueID": "Example.Middle"},
+                    {"UniqueID": "Example.OptionalCore", "IsRequired": False},
+                ],
+            )
+
+            result = scan_mods(root)
+            plan = ActionPlanner(result).disable_top("Leaf")
+
+            self.assertFalse(plan.blocked)
+            self.assertEqual(plan.affected_top_dirs, {"Leaf", "Middle", "Core", "OptionalCore"})
+            self.assertEqual(plan.cascade_top_dirs, {"Middle", "Core", "OptionalCore"})
+
+            apply_action_plan(plan)
+            for folder in ("Leaf", "Middle", "Core", "OptionalCore"):
+                self.assertFalse((root / folder).exists())
+                self.assertTrue((root / f".{folder}").exists())
+
+    @patch("valley_mods_manager.actions.is_game_running", return_value=False)
+    def test_disable_downstream_keeps_upstream_used_by_other_enabled_dependents(self, _running: object) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_manifest(root / "Core", "Example.Core", "Core")
+            _write_manifest(root / "Leaf", "Example.Leaf", "Leaf", dependencies=[{"UniqueID": "Example.Core"}])
+            _write_manifest(
+                root / "Other",
+                "Example.Other",
+                "Other",
+                dependencies=[{"UniqueID": "Example.Core", "IsRequired": False}],
+            )
+
+            result = scan_mods(root)
+            plan = ActionPlanner(result).disable_top("Leaf")
+
+            self.assertFalse(plan.blocked)
+            self.assertEqual(plan.affected_top_dirs, {"Leaf"})
+            self.assertNotIn("Core", plan.cascade_top_dirs)
+
+            apply_action_plan(plan)
+            self.assertTrue((root / "Core").exists())
+            self.assertTrue((root / ".Leaf").exists())
+            self.assertTrue((root / "Other").exists())
+
+    @patch("valley_mods_manager.actions.is_game_running", return_value=False)
+    def test_scheme_plan_enables_and_disables_expected_top_dirs(self, _running: object) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_manifest(root / "A", "A.Core", "A")
             _write_manifest(root / ".B", "B.Mod", "B")
 
             result = scan_mods(root)
-            profile = Profile(
+            scheme = ModScheme(
                 name="test",
                 mods_path=str(root),
                 enabled_top_dirs=["B"],
                 disabled_top_dirs=["A"],
                 created_at="now",
             )
-            plan = ActionPlanner(result).apply_profile(profile)
+            plan = ActionPlanner(result).apply_scheme(scheme)
             pairs = {(op.source.name, op.destination.name) for op in plan.operations}
 
             self.assertEqual(pairs, {("A", ".A"), (".B", "B")})
+
+    def test_state_store_migrates_legacy_profiles_to_schemes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "state.json"
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "profiles": {
+                            "baseline": {
+                                "name": "baseline",
+                                "mods_path": "Mods",
+                                "enabled_top_dirs": ["A"],
+                                "disabled_top_dirs": ["B"],
+                                "created_at": "now",
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            store = StateStore(state_path)
+            self.assertIn("baseline", store.data.schemes)
+            self.assertEqual(store.data.schemes["baseline"].enabled_top_dirs, ["A"])
+
+            store.save()
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertIn("schemes", saved)
+            self.assertNotIn("profiles", saved)
 
 
 class GraphLayoutTests(unittest.TestCase):
@@ -596,6 +681,7 @@ class WebApiTests(unittest.TestCase):
                 "plan_enable_top",
                 "plan_apply_profile",
                 "get_profiles",
+                "save_profile",
             ):
                 self.assertFalse(hasattr(api, old_method), old_method)
 
@@ -670,7 +756,7 @@ class WebApiTests(unittest.TestCase):
             self.assertFalse(invalid["ok"])
             self.assertIn("不存在", invalid["error"])
 
-            plan_response = api.preview_action({"kind": "disable_top", "target": "Core"})
+            plan_response = api.preview_action({"kind": "disable_top", "target": "Child"})
             plan = plan_response["plan"]
             self.assertFalse(plan["blocked"])
             self.assertTrue(plan["id"])
@@ -685,7 +771,7 @@ class WebApiTests(unittest.TestCase):
             self.assertFalse(replay["ok"])
 
     @patch("valley_mods_manager.actions.is_game_running", return_value=False)
-    def test_save_profile_and_plan_profile_application(self, _running: object) -> None:
+    def test_save_scheme_and_plan_scheme_application(self, _running: object) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             game_root = Path(tmp) / "Game"
             mods_root = game_root / "Mods"
@@ -695,20 +781,20 @@ class WebApiTests(unittest.TestCase):
 
             api = WebApi(initial_game_path=game_root, store=StateStore(state_path))
             self.assertTrue(api.load_app()["ok"])
-            saved = api.save_profile({"name": "baseline"})
+            saved = api.save_scheme({"name": "baseline"})
 
             self.assertTrue(saved["ok"])
-            self.assertEqual(saved["state"]["profiles"][0]["name"], "baseline")
+            self.assertEqual(saved["state"]["schemes"][0]["name"], "baseline")
 
             _write_manifest(mods_root / "B", "B.Mod", "B")
             if (mods_root / ".B").exists():
                 (mods_root / ".B" / "manifest.json").unlink()
                 (mods_root / ".B").rmdir()
             api.scan_game({"game_path": str(game_root)})
-            plan_response = api.preview_action({"kind": "apply_profile", "target": "baseline"})
+            plan_response = api.preview_action({"kind": "apply_scheme", "target": "baseline"})
 
             self.assertTrue(plan_response["ok"])
-            self.assertEqual(plan_response["plan"]["title"], "应用配置组：baseline")
+            self.assertEqual(plan_response["plan"]["title"], "应用模组方案：baseline")
             self.assertTrue(any(operation["top_dir_key"] == "B" for operation in plan_response["plan"]["operations"]))
 
 

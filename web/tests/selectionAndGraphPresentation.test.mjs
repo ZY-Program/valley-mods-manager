@@ -204,14 +204,19 @@ test('overview summary omits legacy manager status', async () => {
 
   assert.equal(source.includes(legacyLabel), false);
   assert.equal(source.includes(legacySummaryAccess), false);
-  assert.match(source, /\['SMAPI'/);
+  assert.equal(source.includes("['SMAPI'"), false);
+  assert.equal(source.includes('已检测到'), false);
+  assert.equal(source.includes('未检测到'), false);
 });
 
 test('status messages stay in the topbar instead of rendering a toast', async () => {
   const source = await readFile(path.resolve('src/App.tsx'), 'utf8');
 
-  assert.match(source, /className="topbar-status"/);
-  assert.match(source, /error \|\| notice/);
+  assert.match(source, /className=\{statusClassName\}/);
+  assert.match(source, /role="status"/);
+  assert.match(source, /aria-live="polite"/);
+  assert.match(source, /statusTone = busy \? 'busy' : error \? 'error' : notice \? 'success' : hasScan \? 'ready' : 'idle'/);
+  assert.match(source, /status-attention/);
   assert.match(source, /请选择游戏目录'/);
   assert.equal(source.includes('请选择游戏目录。'), false);
   assert.equal(source.includes('Toast'), false);
@@ -231,12 +236,32 @@ test('fixed topbar status messages use compact punctuation-free copy', async () 
   assert.match(appSource, /操作失败'/);
   assert.match(appSource, /选择目录失败'/);
   assert.match(appSource, /无法生成操作计划'/);
-  assert.match(appSource, /配置组名称不能为空'/);
+  assert.match(appSource, /模组方案名称不能为空'/);
+  assert.match(appSource, /模组方案/);
+  assert.match(apiSource, /Mock 模组方案已保存/);
+  assert.match(apiSource, /应用模组方案/);
+  assert.equal(appSource.includes('配置组'), false);
+  assert.equal(apiSource.includes('配置组'), false);
   assert.equal(apiSource.includes('未连接到桌面 API'), false);
   assert.equal(serviceSource.includes('已扫描 {len(self.scan.nodes)} 个组件'), false);
   assert.equal(serviceSource.includes('{len(self.scan.top_dirs)} 个顶层模组组；'), false);
   assert.equal(serviceSource.includes('操作计划已被阻止，不能应用'), false);
   assert.equal(actionSource.includes('操作计划已被阻止，不能应用'), false);
+});
+
+test('topbar status uses semantic pill styles and attention animation', async () => {
+  const styles = await readFile(path.resolve('src/styles.css'), 'utf8');
+
+  assert.match(styles, /\.app-shell \{[\s\S]*grid-template-rows: 46px 1fr/);
+  assert.match(styles, /\.topbar-status \{[\s\S]*height: 28px/);
+  assert.match(styles, /\.topbar-status \{[\s\S]*border-radius: 999px/);
+  assert.match(styles, /\.topbar-status\.status-busy/);
+  assert.match(styles, /\.topbar-status\.status-error/);
+  assert.match(styles, /\.topbar-status\.status-success/);
+  assert.match(styles, /\.topbar-status\.status-ready/);
+  assert.match(styles, /\.topbar-status\.status-idle/);
+  assert.match(styles, /\.topbar-status\.status-attention \{[\s\S]*animation: status-attention 1\.8s ease-out/);
+  assert.match(styles, /@keyframes status-attention/);
 });
 
 test('graph view omits background grid lines', async () => {
@@ -252,31 +277,64 @@ test('graph view renders a fixed legend for node and edge semantics', async () =
 
   assert.match(source, /<GraphLegend \/>/);
   assert.match(source, /className="graph-legend"/);
-  assert.match(source, /节点颜色/);
-  assert.match(source, /路径颜色/);
-  assert.match(source, /实线必需/);
-  assert.match(source, /虚线可选/);
-  assert.match(source, /箭头上游到下游/);
+  assert.match(source, /包状态/);
+  assert.match(source, /上游包/);
+  assert.match(source, /下游包/);
+  assert.match(source, /禁用包/);
+  assert.match(source, /问题包/);
+  assert.match(source, /依赖类型/);
+  assert.match(source, /必需依赖/);
+  assert.match(source, /可选依赖/);
+  assert.equal(source.includes('当前选中'), false);
+  assert.equal(source.includes('路径颜色'), false);
+  assert.equal(source.includes('普通依赖'), false);
+  assert.equal(source.includes('指向无下游'), false);
+  assert.equal(source.includes('指向风险'), false);
+  assert.equal(source.includes('连接禁用'), false);
+  assert.equal(source.includes('箭头上游到下游'), false);
   assert.match(styles, /\.graph-stage/);
   assert.match(styles, /\.graph-legend/);
   assert.match(styles, /pointer-events: none/);
   assert.match(styles, /\.legend-node\.risk/);
   assert.match(styles, /\.legend-edge\.optional/);
+  assert.match(styles, /\.legend-edge::after/);
+  assert.equal(styles.includes('.legend-node.selected'), false);
+  assert.equal(styles.includes('.legend-edge.leaf'), false);
+  assert.equal(styles.includes('.legend-edge.risk'), false);
+  assert.equal(styles.includes('.legend-edge.disabled'), false);
 });
 
-test('topbar path field and details panel use denser sizing', async () => {
+test('topbar path field and details panel use unified font scale', async () => {
   const styles = await readFile(path.resolve('src/styles.css'), 'utf8');
 
   assert.match(styles, /\.app-shell \{[\s\S]*grid-template-rows: 46px 1fr/);
   assert.match(styles, /\.topbar \{[\s\S]*padding: 6px 12px/);
   assert.match(styles, /\.path-field \{[\s\S]*flex: 1/);
   assert.equal(styles.includes('max-width: clamp(520px, 58vw, 1120px)'), false);
-  assert.match(styles, /\.path-label \{[\s\S]*font-size: 12px/);
+  assert.match(styles, /--font-micro: 10px/);
+  assert.match(styles, /--font-small: 12px/);
+  assert.match(styles, /--font-body: 13px/);
+  assert.match(styles, /--font-title: 15px/);
+  assert.equal(/font-size:\s*(?:10|11|12|13|14|15|16|17)px/.test(styles), false);
+  assert.match(styles, /\.path-label \{[\s\S]*font-size: var\(--font-small\)/);
+  assert.match(styles, /\.package-detail-label \{[\s\S]*font-size: var\(--font-micro\)/);
+  assert.match(styles, /\.package-chip \{[\s\S]*font-size: var\(--font-micro\)/);
+  assert.match(styles, /\.component-row \{[\s\S]*gap: 6px/);
+  assert.match(styles, /\.component-row \{[\s\S]*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(styles, /\.component-row \{[\s\S]*width: 85%/);
+  assert.match(styles, /\.component-row \{[\s\S]*max-width: 100%/);
+  assert.match(styles, /\.component-row \{[\s\S]*min-height: 24px/);
+  assert.match(styles, /\.component-row \{[\s\S]*padding: 3px 7px/);
+  assert.equal(styles.includes('.component-meta'), false);
+  assert.match(styles, /\.component-name \{[\s\S]*font-size: var\(--font-small\)/);
+  assert.match(styles, /\.issue-chip \{[\s\S]*font-size: var\(--font-small\)/);
   assert.match(styles, /\.path-field input[\s\S]*height: 28px/);
-  assert.match(styles, /\.path-field input[\s\S]*font-size: 13px/);
-  assert.match(styles, /\.details-section \{[\s\S]*font-size: 12px/);
-  assert.match(styles, /\.details-section h2 \{[\s\S]*font-size: 14px/);
-  assert.match(styles, /\.info-rows dd[\s\S]*font-size: 12px/);
+  assert.match(styles, /\.path-field input[\s\S]*font-size: var\(--font-body\)/);
+  assert.match(styles, /\.details-section \{[\s\S]*font-size: var\(--font-small\)/);
+  assert.match(styles, /\.details-section h2 \{[\s\S]*font-size: var\(--font-title\)/);
+  assert.match(styles, /\.info-rows dd[\s\S]*font-size: var\(--font-small\)/);
+  assert.match(styles, /\.graph-node text \{[\s\S]*font-size: var\(--font-body\)/);
+  assert.match(styles, /\.modal-title h2 \{[\s\S]*font-size: var\(--font-title\)/);
 });
 
 test('single-component packages cannot drill into component detail from the sidebar', async () => {
@@ -285,6 +343,8 @@ test('single-component packages cannot drill into component detail from the side
   assert.match(source, /const canSelectComponents = componentCount > 1/);
   assert.match(source, /disabled=\{!canSelectComponents\}/);
   assert.match(source, /if \(canSelectComponents\) onSelectComponent/);
+  assert.equal(source.includes('component-meta'), false);
+  assert.equal(source.includes('componentType(node)'), false);
 });
 
 test('graph selection scrolls the sidebar package row into view', async () => {
@@ -295,7 +355,7 @@ test('graph selection scrolls the sidebar package row into view', async () => {
   assert.match(source, /block: 'nearest'/);
 });
 
-test('details panel uses a single preview state switch', async () => {
+test('details panel uses a compact state switch', async () => {
   const source = await readFile(path.resolve('src/components/DetailsPanel.tsx'), 'utf8');
   const styles = await readFile(path.resolve('src/styles.css'), 'utf8');
   const oldDisableLabel = ['预览', '关闭'].join('');
@@ -303,15 +363,22 @@ test('details panel uses a single preview state switch', async () => {
 
   assert.equal(source.includes(oldDisableLabel), false);
   assert.equal(source.includes(oldEnableLabel), false);
-  assert.match(source, /function PreviewStateSwitch/);
-  assert.match(source, /enabled=\{selectedPackage\.enabled\}/);
-  assert.match(source, /enabled=\{node\.enabled\}/);
+  assert.equal(source.includes('PreviewStateSwitch'), false);
+  assert.equal(source.includes('preview-state'), false);
+  assert.equal(source.includes('仅预览，不直接执行'), false);
+  assert.match(source, /function StateSwitch/);
+  assert.equal([...source.matchAll(/<StateSwitch/g)].length, 1);
+  assert.match(source, /<StateSwitch enabled=\{selectedPackage\.enabled\}/);
+  assert.equal(source.includes('<StateSwitch enabled={node.enabled}'), false);
+  assert.match(source, /<StatusBadge enabled=\{node\.enabled\}/);
   assert.match(source, /onClick=\{enabled \? onDisable : undefined\}/);
   assert.match(source, /onClick=\{enabled \? undefined : onEnable\}/);
   assert.match(source, /disabled=\{!enabled\}/);
   assert.match(source, /disabled=\{enabled\}/);
-  assert.match(source, /仅预览，不直接执行/);
   assert.match(styles, /\.detail-state-row/);
-  assert.match(styles, /\.preview-state-switch/);
+  assert.equal(styles.includes('preview-state'), false);
+  assert.match(styles, /\.state-switch \{[\s\S]*width: 132px/);
+  assert.match(styles, /\.state-switch \{[\s\S]*height: 26px/);
+  assert.match(styles, /\.state-option/);
   assert.equal(styles.includes('detail-action-button'), false);
 });

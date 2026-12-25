@@ -99,7 +99,7 @@ export type Layout = {
   package_route: PackageRouteInfo | null;
 };
 
-export type Profile = {
+export type ModScheme = {
   name: string;
   game_path: string;
   mods_path: string;
@@ -137,7 +137,7 @@ export type AppState = {
   graph_packages: PackageSummary[];
   layout: Layout | null;
   total_package_count: number;
-  profiles: Profile[];
+  schemes: ModScheme[];
   parse_errors: ParseError[];
 };
 
@@ -173,11 +173,11 @@ export type SetViewOptionsRequest = {
   status_filter: string;
 };
 
-export type SaveProfileRequest = {
+export type SaveSchemeRequest = {
   name: string;
 };
 
-export type PreviewActionKind = 'disable_top' | 'enable_top' | 'apply_profile';
+export type PreviewActionKind = 'disable_top' | 'enable_top' | 'apply_scheme';
 
 export type PreviewActionRequest = {
   kind: PreviewActionKind;
@@ -193,7 +193,7 @@ export type ValleyWireApi = {
   scan_game(request: ScanGameRequest): Promise<AppStateResponse>;
   set_view_options(request: SetViewOptionsRequest): Promise<AppStateResponse>;
   choose_game_directory(): Promise<DirectoryChoiceResponse>;
-  save_profile(request: SaveProfileRequest): Promise<AppStateResponse>;
+  save_scheme(request: SaveSchemeRequest): Promise<AppStateResponse>;
   preview_action(request: PreviewActionRequest): Promise<ActionPlanResponse>;
   apply_plan(request: ApplyPlanRequest): Promise<AppStateResponse>;
 };

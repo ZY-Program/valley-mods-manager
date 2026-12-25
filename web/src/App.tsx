@@ -36,8 +36,8 @@ export default function App() {
   const [pathInput, setPathInput] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('全部');
-  const [selectedProfile, setSelectedProfile] = useState('');
-  const [profileName, setProfileName] = useState('');
+  const [selectedScheme, setSelectedScheme] = useState('');
+  const [schemeName, setSchemeName] = useState('');
   const [plan, setPlan] = useState<ActionPlan | null>(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -71,14 +71,14 @@ export default function App() {
   }, [search, statusFilter]);
 
   useEffect(() => {
-    if (!state?.profiles.length) {
-      setSelectedProfile('');
+    if (!state?.schemes.length) {
+      setSelectedScheme('');
       return;
     }
-    if (!state.profiles.some((profile) => profile.name === selectedProfile)) {
-      setSelectedProfile(state.profiles[0].name);
+    if (!state.schemes.some((scheme) => scheme.name === selectedScheme)) {
+      setSelectedScheme(state.schemes[0].name);
     }
-  }, [state?.profiles, selectedProfile]);
+  }, [state?.schemes, selectedScheme]);
 
   useEffect(() => {
     const syncSidebarWidth = () => {
@@ -234,9 +234,9 @@ export default function App() {
     await previewPlan((await getClient()).previewEnableTop(selectedActionTopKey));
   }
 
-  async function previewProfile() {
-    if (!selectedProfile) return;
-    await previewPlan((await getClient()).previewApplyProfile(selectedProfile));
+  async function previewScheme() {
+    if (!selectedScheme) return;
+    await previewPlan((await getClient()).previewApplyScheme(selectedScheme));
   }
 
   async function previewPlan(promise: Promise<ApiResponse<{ plan: ActionPlan }>>) {
@@ -259,15 +259,15 @@ export default function App() {
     });
   }
 
-  async function saveProfile() {
-    const name = profileName.trim();
+  async function saveScheme() {
+    const name = schemeName.trim();
     if (!name) {
-      setError('配置组名称不能为空');
+      setError('模组方案名称不能为空');
       return;
     }
     await run(async () => {
-      const response = await (await getClient()).saveProfile(name);
-      setProfileName('');
+      const response = await (await getClient()).saveScheme(name);
+      setSchemeName('');
       applyResponse(response);
     });
   }
@@ -284,6 +284,11 @@ export default function App() {
   }
 
   const hasScan = Boolean(state?.total_package_count);
+  const statusTone = busy ? 'busy' : error ? 'error' : notice ? 'success' : hasScan ? 'ready' : 'idle';
+  const statusMessage = busy ? '处理中' : error || notice || (hasScan ? '已准备就绪' : '请选择游戏目录');
+  const statusNeedsAttention = statusTone === 'error' || statusTone === 'success';
+  const statusClassName = `topbar-status status-${statusTone}${statusNeedsAttention ? ' status-attention' : ''}`;
+  const statusKey = statusNeedsAttention ? `${statusTone}:${statusMessage}` : statusTone;
   const workspaceStyle = { '--sidebar-width': `${sidebarWidth}px` } as CSSProperties;
 
   return (
@@ -299,9 +304,15 @@ export default function App() {
         <IconButton title="扫描" onClick={scanCurrentPath} disabled={busy || !pathInput.trim()}>
           <RefreshCcw size={18} />
         </IconButton>
-        <div className="topbar-status">
-          {busy ? <Loader2 className="spin" size={16} /> : hasScan ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
-          <span>{error || notice || '请选择游戏目录'}</span>
+        <div key={statusKey} className={statusClassName} role="status" aria-live="polite">
+          {statusTone === 'busy' ? (
+            <Loader2 className="spin" size={16} />
+          ) : statusTone === 'error' || statusTone === 'idle' ? (
+            <AlertTriangle size={16} />
+          ) : (
+            <CheckCircle2 size={16} />
+          )}
+          <span>{statusMessage}</span>
         </div>
       </header>
 
@@ -412,23 +423,23 @@ export default function App() {
             onDisable={previewDisable}
             onEnable={previewEnable}
           />
-          <section className="profiles">
-            <h2>配置组</h2>
-            <div className="profile-row">
-              <input value={profileName} onChange={(event) => setProfileName(event.target.value)} placeholder="配置组名称" />
-              <IconButton title="保存配置组" onClick={saveProfile} disabled={!hasScan || busy}>
+          <section className="schemes">
+            <h2>模组方案</h2>
+            <div className="scheme-row">
+              <input value={schemeName} onChange={(event) => setSchemeName(event.target.value)} placeholder="模组方案名称" />
+              <IconButton title="保存模组方案" onClick={saveScheme} disabled={!hasScan || busy}>
                 <Save size={17} />
               </IconButton>
             </div>
-            <div className="profile-row">
-              <select value={selectedProfile} onChange={(event) => setSelectedProfile(event.target.value)}>
-                {state?.profiles.map((profile) => (
-                  <option key={profile.name} value={profile.name}>
-                    {profile.name}
+            <div className="scheme-row">
+              <select value={selectedScheme} onChange={(event) => setSelectedScheme(event.target.value)}>
+                {state?.schemes.map((scheme) => (
+                  <option key={scheme.name} value={scheme.name}>
+                    {scheme.name}
                   </option>
                 ))}
               </select>
-              <IconButton title="预览应用配置组" onClick={previewProfile} disabled={!selectedProfile || busy}>
+              <IconButton title="预览应用模组方案" onClick={previewScheme} disabled={!selectedScheme || busy}>
                 <Play size={17} />
               </IconButton>
             </div>

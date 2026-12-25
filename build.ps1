@@ -1,20 +1,5 @@
 $ErrorActionPreference = "Stop"
 
-$python = "python"
-$npmCommand = Get-Command npm.cmd -ErrorAction SilentlyContinue
-$scoopNpm = Join-Path $env:USERPROFILE "scoop\apps\nodejs-lts\current\npm.cmd"
-if ($npmCommand) {
-  $npm = $npmCommand.Source
-}
-elseif (Test-Path $scoopNpm) {
-  $npm = $scoopNpm
-  $nodeRoot = Split-Path $scoopNpm -Parent
-  $env:PATH = "$nodeRoot;$nodeRoot\bin;$env:PATH"
-}
-else {
-  throw "npm.cmd not found. Install Node.js/npm before building the Web UI."
-}
-
 function Invoke-Checked {
   param(
     [Parameter(Mandatory = $true)][string]$FilePath,
@@ -26,32 +11,55 @@ function Invoke-Checked {
   }
 }
 
-Push-Location web
+$python = "python"
+Push-Location -LiteralPath $PSScriptRoot
 try {
-  if (-not (Test-Path node_modules)) {
-    if (Test-Path package-lock.json) {
-      Invoke-Checked $npm ci
-    }
-    else {
-      Invoke-Checked $npm install
-    }
+  Invoke-Checked $python ".\check.py"
+
+  $npmCommand = Get-Command npm.cmd -ErrorAction SilentlyContinue
+  $scoopNpm = Join-Path $env:USERPROFILE "scoop\apps\nodejs-lts\current\npm.cmd"
+  if ($npmCommand) {
+    $npm = $npmCommand.Source
   }
-  Invoke-Checked $npm run build
+  elseif (Test-Path $scoopNpm) {
+    $npm = $scoopNpm
+    $nodeRoot = Split-Path $scoopNpm -Parent
+    $env:PATH = "$nodeRoot;$nodeRoot\bin;$env:PATH"
+  }
+  else {
+    throw "npm.cmd not found. Install Node.js/npm before building the Web UI."
+  }
+
+  Push-Location web
+  try {
+    if (-not (Test-Path node_modules)) {
+      if (Test-Path package-lock.json) {
+        Invoke-Checked $npm ci
+      }
+      else {
+        Invoke-Checked $npm install
+      }
+    }
+    Invoke-Checked $npm run build
+  }
+  finally {
+    Pop-Location
+  }
+
+  $webDist = (Resolve-Path "web\dist").Path
+
+  Invoke-Checked $python -m PyInstaller `
+    --clean `
+    --onefile `
+    --windowed `
+    --name ValleyModsManager `
+    --specpath build `
+    --add-data "$webDist;web_dist" `
+    --hidden-import webview.platforms.edgechromium `
+    main.py
+
+  Write-Host "Built dist\ValleyModsManager.exe"
 }
 finally {
   Pop-Location
 }
-
-$webDist = (Resolve-Path "web\dist").Path
-
-Invoke-Checked $python -m PyInstaller `
-  --clean `
-  --onefile `
-  --windowed `
-  --name ValleyModsManager `
-  --specpath build `
-  --add-data "$webDist;web_dist" `
-  --hidden-import webview.platforms.edgechromium `
-  main.py
-
-Write-Host "Built dist\ValleyModsManager.exe"

@@ -9,7 +9,7 @@ from .actions import ActionPlan, ActionPlanner, apply_action_plan
 from .models import ScanResult
 from .native_dialogs import choose_directory
 from .scanner import discover_default_game_path, scan_game as scan_game_path
-from .state import Profile, StateStore
+from .state import ModScheme, StateStore
 from .view_model import STATUS_FILTERS, build_view_model, plan_dto
 
 
@@ -49,16 +49,16 @@ class ValleyService:
         selected = choose_directory("选择 Stardew Valley 游戏根目录", self.game_path)
         return {"ok": True, "path": str(selected) if selected else None}
 
-    def save_profile(self, request: Mapping[str, Any] | None) -> dict[str, Any]:
+    def save_scheme(self, request: Mapping[str, Any] | None) -> dict[str, Any]:
         if not self.scan:
             return self._error("请先扫描游戏目录")
         request = self._request(request)
-        profile_name = str(request.get("name") or "").strip()
-        if not profile_name:
-            return self._error("配置组名称不能为空")
-        profile = Profile.from_scan(name=profile_name, scan=self.scan)
-        self.store.save_profile(profile)
-        return self._ok_state(message=f"配置组已保存 {profile.name}")
+        scheme_name = str(request.get("name") or "").strip()
+        if not scheme_name:
+            return self._error("模组方案名称不能为空")
+        scheme = ModScheme.from_scan(name=scheme_name, scan=self.scan)
+        self.store.save_scheme(scheme)
+        return self._ok_state(message=f"模组方案已保存 {scheme.name}")
 
     def preview_action(self, request: Mapping[str, Any] | None) -> dict[str, Any]:
         if not self.scan or not self.planner:
@@ -71,8 +71,8 @@ class ValleyService:
             return self._plan_response(self.planner.disable_top(target))
         if kind == "enable_top":
             return self._plan_response(self.planner.enable_top(target))
-        if kind == "apply_profile":
-            return self._plan_apply_profile(target)
+        if kind == "apply_scheme":
+            return self._plan_apply_scheme(target)
         return self._error("未知操作类型")
 
     def apply_plan(self, request: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -121,16 +121,16 @@ class ValleyService:
     def _request(self, request: Mapping[str, Any] | None) -> Mapping[str, Any]:
         return request if isinstance(request, Mapping) else {}
 
-    def _plan_apply_profile(self, name: str) -> dict[str, Any]:
-        profile = self.store.data.profiles.get(name)
-        if not profile:
-            return self._error("请选择一个配置组")
-        plan = self.planner.apply_profile(profile) if self.planner else None
+    def _plan_apply_scheme(self, name: str) -> dict[str, Any]:
+        scheme = self.store.data.schemes.get(name)
+        if not scheme:
+            return self._error("请选择一个模组方案")
+        plan = self.planner.apply_scheme(scheme) if self.planner else None
         if plan is None:
             return self._error("请先扫描游戏目录")
-        if self.scan and Path(profile.mods_path) != self.scan.mods_path:
-            plan.warnings.append("该配置组来自另一个 Mods 目录，请确认后再应用。")
-        return self._plan_response(plan, snapshot_reason=f"应用配置组前：{profile.name}")
+        if self.scan and Path(scheme.mods_path) != self.scan.mods_path:
+            plan.warnings.append("该模组方案来自另一个 Mods 目录，请确认后再应用。")
+        return self._plan_response(plan, snapshot_reason=f"应用模组方案前：{scheme.name}")
 
     def _ok_state(self, message: str | None = None) -> dict[str, Any]:
         return {
@@ -157,7 +157,7 @@ class ValleyService:
             game_path=self.game_path,
             search_text=self.search_text,
             status_filter=self.status_filter,
-            profiles=self.store.data.profiles,
+            schemes=self.store.data.schemes,
         )
 
     def _scan_message(self) -> str:

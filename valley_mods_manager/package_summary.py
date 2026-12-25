@@ -104,7 +104,7 @@ def build_package_summaries(
                 representative_uid=choose_package_representative(scan, route, node_uids),
                 type_badges=_package_type_badges(nodes),
                 route_badge=_package_route_badge(scan, route, node_uids, pkg_route, top_key),
-                risk_count=sum(1 for node in nodes if _is_risk_node(node)),
+                risk_count=sum(1 for node in nodes if node.has_dependency_risk),
                 upstream_uids=upstream_uids,
                 downstream_uids=downstream_uids,
                 required_issue_refs=required_issue_refs,
@@ -128,7 +128,7 @@ def choose_package_representative(
     return min(
         node_uids,
         key=lambda uid: (
-            0 if _is_risk_node(scan.nodes[uid]) else 1,
+            0 if scan.nodes[uid].has_dependency_risk else 1,
             0 if roles.get(uid) == "trunk" else 1,
             0 if scan.nodes[uid].has_dll else 1,
             _package_node_sort_key(scan.nodes[uid]),
@@ -141,7 +141,7 @@ def _package_type_badges(nodes: list[ModNode]) -> tuple[str, ...]:
     has_content_pack = any(node.is_content_pack for node in nodes)
     top_disabled = any(node.top_dir_actual.startswith(".") for node in nodes)
     has_disabled_component = any(not node.enabled and not node.top_dir_actual.startswith(".") for node in nodes)
-    has_risk = any(_is_risk_node(node) for node in nodes)
+    has_risk = any(node.has_dependency_risk for node in nodes)
     if has_dll and has_content_pack:
         package_type = "混合包"
     elif has_dll:
@@ -168,7 +168,7 @@ def _package_route_badge(
     pkg_route: PackageRouteGraphInfo | None = None,
     top_key: str | None = None,
 ) -> str:
-    if any(_is_risk_node(scan.nodes[uid]) for uid in node_uids):
+    if any(scan.nodes[uid].has_dependency_risk for uid in node_uids):
         return PACKAGE_ROLE_LABELS["risk"]
     if pkg_route and top_key and top_key in pkg_route.roles:
         return PACKAGE_ROLE_LABELS.get(pkg_route.roles[top_key], PACKAGE_ROLE_LABELS["branch"])
@@ -179,10 +179,6 @@ def _package_route_badge(
         default="branch",
     )
     return PACKAGE_ROLE_LABELS.get(best_role, PACKAGE_ROLE_LABELS["branch"])
-
-
-def _is_risk_node(node: ModNode) -> bool:
-    return bool(node.missing_required or node.disabled_required)
 
 
 def _package_node_sort_key(node: ModNode) -> tuple[int, str, str, str]:

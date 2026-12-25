@@ -250,11 +250,7 @@ def build_route_graph_layout(
     required_dependents = _required_dependents_map(scan)
     influence = {uid: len(_recursive_required_dependents(required_dependents, uid)) for uid in scan.nodes}
     orphan_uids = frozenset(uid for uid, node in scan.nodes.items() if _is_route_orphan(scan, node))
-    risk_uids = frozenset(
-        uid
-        for uid, node in scan.nodes.items()
-        if node.missing_required or node.disabled_required
-    )
+    risk_uids = frozenset(uid for uid, node in scan.nodes.items() if node.has_dependency_risk)
     trunk_roots = tuple(
         sorted(
             (
@@ -564,8 +560,7 @@ def _is_route_orphan(scan: ScanResult, node: ModNode) -> bool:
     return (
         not _resolved_dependencies(node, scan)
         and not node.dependents
-        and not node.missing_required
-        and not node.disabled_required
+        and not node.has_dependency_risk
     )
 
 
@@ -600,7 +595,7 @@ def matching_nodes(scan: ScanResult, search: str = "", status_filter: str = "全
             continue
         if status_filter == "禁用" and node.enabled:
             continue
-        if status_filter == "风险" and not (node.missing_required or node.disabled_required):
+        if status_filter == "风险" and not node.has_dependency_risk:
             continue
         if status_filter == "DLL" and not node.has_dll:
             continue
@@ -715,7 +710,7 @@ def _is_pkg_route_orphan(key: str, scan: ScanResult, adj: dict[str, set[str]], r
     has_downstream = bool(adj.get(key))
     has_upstream = bool(reverse_adj.get(key))
     nodes = [scan.nodes[uid] for uid in scan.top_dirs[key].node_ids if uid in scan.nodes]
-    has_risk = any(n.missing_required or n.disabled_required for n in nodes)
+    has_risk = any(node.has_dependency_risk for node in nodes)
     return not has_upstream and not has_downstream and not has_risk
 
 
@@ -773,7 +768,7 @@ def build_package_route_graph_layout(
         key
         for key, top_state in scan.top_dirs.items()
         if any(
-            scan.nodes[uid].missing_required or scan.nodes[uid].disabled_required
+            scan.nodes[uid].has_dependency_risk
             for uid in top_state.node_ids
             if uid in scan.nodes
         )

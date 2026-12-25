@@ -36,6 +36,10 @@ class ModNode:
     warnings: list[str] = field(default_factory=list)
 
     @property
+    def has_dependency_risk(self) -> bool:
+        return bool(self.missing_required or self.disabled_required)
+
+    @property
     def display_name(self) -> str:
         if self.name and self.name != self.unique_id:
             return f"{self.name}\n{self.unique_id}"

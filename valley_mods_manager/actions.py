@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .models import ScanResult
-from .state import Profile
+from .state import ModScheme
 
 
 @dataclass(frozen=True)
@@ -59,10 +59,11 @@ class ActionPlanner:
             plan.warnings.append(f"找不到模组组：{top_key}")
             return plan
 
-        closure = self._required_dependent_closure({top_key})
+        closure = self._unused_upstream_closure({top_key})
         plan.affected_top_dirs = set(closure)
         plan.cascade_top_dirs = set(closure) - {top_key}
         plan.optional_impacted = self._optional_dependents_for_tops(closure)
+        plan.warnings.extend(self._required_dependents_for_tops(closure))
         plan.operations = self._rename_operations(closure, enable=False, plan=plan)
         self._add_safety_warnings(plan)
         return plan
@@ -81,15 +82,15 @@ class ActionPlanner:
         self._add_safety_warnings(plan)
         return plan
 
-    def apply_profile(self, profile: Profile) -> ActionPlan:
-        plan = ActionPlan(title=f"应用配置组：{profile.name}")
-        desired_enabled = set(profile.enabled_top_dirs)
-        desired_disabled = set(profile.disabled_top_dirs)
+    def apply_scheme(self, scheme: ModScheme) -> ActionPlan:
+        plan = ActionPlan(title=f"应用模组方案：{scheme.name}")
+        desired_enabled = set(scheme.enabled_top_dirs)
+        desired_disabled = set(scheme.disabled_top_dirs)
         known = set(self.scan.top_dirs)
 
         missing = (desired_enabled | desired_disabled) - known
         for top_key in sorted(missing):
-            plan.warnings.append(f"配置组中的模组组不存在：{top_key}")
+            plan.warnings.append(f"模组方案中的模组组不存在：{top_key}")
 
         enable_ops = self._rename_operations(desired_enabled & known, enable=True, plan=plan)
         disable_ops = self._rename_operations((desired_disabled - desired_enabled) & known, enable=False, plan=plan)
@@ -109,23 +110,46 @@ class ActionPlanner:
         self._add_safety_warnings(plan)
         return plan
 
-    def _required_dependent_closure(self, starting_tops: set[str]) -> set[str]:
+    def _unused_upstream_closure(self, starting_tops: set[str]) -> set[str]:
         closure = set(starting_tops)
         changed = True
         while changed:
             changed = False
-            disabled_uids = {
-                uid
-                for top_key in closure
-                for uid in self.scan.top_dirs.get(top_key, ()).node_ids
-            }
-            for node in self.scan.nodes.values():
-                if node.top_dir_key in closure:
-                    continue
-                if any(dep.required and dep.unique_id in disabled_uids for dep in node.dependencies):
-                    closure.add(node.top_dir_key)
-                    changed = True
+            for top_key in list(closure):
+                for node in self.scan.nodes_for_top(top_key):
+                    if not self._is_enabled_node(node):
+                        continue
+                    for dep in node.dependencies:
+                        target = self.scan.nodes.get(dep.unique_id)
+                        if not target:
+                            continue
+                        candidate_top = target.top_dir_key
+                        if candidate_top in closure:
+                            continue
+                        state = self.scan.top_dirs.get(candidate_top)
+                        if not state or not state.enabled:
+                            continue
+                        if self._can_reclaim_upstream(candidate_top, closure):
+                            closure.add(candidate_top)
+                            changed = True
         return closure
+
+    def _can_reclaim_upstream(self, top_key: str, closing_tops: set[str]) -> bool:
+        state = self.scan.top_dirs.get(top_key)
+        if not state or not state.enabled:
+            return False
+        for uid in state.node_ids:
+            node = self.scan.nodes.get(uid)
+            if not node:
+                continue
+            for dependent_uid in node.dependents:
+                dependent = self.scan.nodes.get(dependent_uid)
+                if not dependent or not self._is_enabled_node(dependent):
+                    continue
+                if dependent.top_dir_key in closing_tops or dependent.top_dir_key == top_key:
+                    continue
+                return False
+        return True
 
     def _required_dependency_closure(self, starting_tops: set[str], plan: ActionPlan) -> set[str]:
         closure = set(starting_tops)
@@ -147,18 +171,43 @@ class ActionPlanner:
         return closure
 
     def _optional_dependents_for_tops(self, disabled_tops: set[str]) -> list[str]:
-        disabled_uids = {
-            uid
-            for top_key in disabled_tops
-            for uid in self.scan.top_dirs.get(top_key, ()).node_ids
-        }
+        disabled_uids = self._uids_for_tops(disabled_tops)
         impacted: list[str] = []
         for node in self.scan.nodes.values():
             if node.top_dir_key in disabled_tops:
                 continue
+            if not self._is_enabled_node(node):
+                continue
             if any((not dep.required) and dep.unique_id in disabled_uids for dep in node.dependencies):
                 impacted.append(node.name)
         return sorted(set(impacted), key=str.lower)
+
+    def _required_dependents_for_tops(self, disabled_tops: set[str]) -> list[str]:
+        disabled_uids = self._uids_for_tops(disabled_tops)
+        impacted: list[str] = []
+        for node in self.scan.nodes.values():
+            if node.top_dir_key in disabled_tops:
+                continue
+            if not self._is_enabled_node(node):
+                continue
+            for dep in node.dependencies:
+                if not dep.required or dep.unique_id not in disabled_uids:
+                    continue
+                target = self.scan.nodes.get(dep.unique_id)
+                impacted.append(f"{node.name} 的必需依赖会被禁用：{target.name if target else dep.unique_id}")
+        return sorted(set(impacted), key=str.lower)
+
+    def _uids_for_tops(self, top_keys: set[str]) -> set[str]:
+        uids: set[str] = set()
+        for top_key in top_keys:
+            state = self.scan.top_dirs.get(top_key)
+            if state:
+                uids.update(state.node_ids)
+        return uids
+
+    def _is_enabled_node(self, node) -> bool:
+        top_state = self.scan.top_dirs.get(node.top_dir_key)
+        return node.enabled and bool(top_state and top_state.enabled)
 
     def _rename_operations(self, top_keys: set[str], enable: bool, plan: ActionPlan) -> list[RenameOperation]:
         operations: list[RenameOperation] = []

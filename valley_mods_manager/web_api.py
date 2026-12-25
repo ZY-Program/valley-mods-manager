@@ -28,8 +28,8 @@ class WebApi:
     def choose_game_directory(self) -> dict[str, Any]:
         return self.service.choose_game_directory()
 
-    def save_profile(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]:
-        return self.service.save_profile(request)
+    def save_scheme(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        return self.service.save_scheme(request)
 
     def preview_action(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]:
         return self.service.preview_action(request)

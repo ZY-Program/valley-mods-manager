@@ -28,8 +28,8 @@ export class ValleyClient {
     return this.wireApi.choose_game_directory();
   }
 
-  saveProfile(name: string): Promise<AppStateResponse> {
-    return this.wireApi.save_profile({ name });
+  saveScheme(name: string): Promise<AppStateResponse> {
+    return this.wireApi.save_scheme({ name });
   }
 
   previewAction(kind: PreviewActionKind, target: string): Promise<ActionPlanResponse> {
@@ -44,8 +44,8 @@ export class ValleyClient {
     return this.previewAction('enable_top', topKey);
   }
 
-  previewApplyProfile(name: string): Promise<ActionPlanResponse> {
-    return this.previewAction('apply_profile', name);
+  previewApplyScheme(name: string): Promise<ActionPlanResponse> {
+    return this.previewAction('apply_scheme', name);
   }
 
   applyPlan(planId: string): Promise<AppStateResponse> {
@@ -109,7 +109,7 @@ function isValleyWireApi(api: unknown): api is ValleyWireApi {
     hasFunction(api, 'scan_game') &&
     hasFunction(api, 'set_view_options') &&
     hasFunction(api, 'choose_game_directory') &&
-    hasFunction(api, 'save_profile') &&
+    hasFunction(api, 'save_scheme') &&
     hasFunction(api, 'preview_action') &&
     hasFunction(api, 'apply_plan')
   );
@@ -231,7 +231,7 @@ const sampleState: AppState = {
       }
     }
   },
-  profiles: [],
+  schemes: [],
   parse_errors: [],
   total_package_count: 5
 };
@@ -287,13 +287,13 @@ const mockWireApi: ValleyWireApi = {
   async choose_game_directory() {
     return { ok: true, path: sampleState.game_path };
   },
-  async save_profile({ name }) {
+  async save_scheme({ name }) {
     return {
       ok: true,
-      message: `Mock 配置组已保存 ${name}`,
+      message: `Mock 模组方案已保存 ${name}`,
       state: {
         ...sampleState,
-        profiles: [
+        schemes: [
           {
             name,
             game_path: sampleState.game_path,
@@ -318,7 +318,7 @@ const mockWireApi: ValleyWireApi = {
 function previewActionLabel(kind: PreviewActionKind) {
   if (kind === 'disable_top') return '关闭模组组';
   if (kind === 'enable_top') return '启用模组组';
-  return '应用配置组';
+  return '应用模组方案';
 }
 
 function node(

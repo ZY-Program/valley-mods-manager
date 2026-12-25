@@ -205,23 +205,15 @@ function GraphLegend() {
   return (
     <aside className="graph-legend" aria-label="依赖路线图图例">
       <strong>图例</strong>
-      <div className="graph-legend-group" aria-label="节点颜色">
-        <span className="graph-legend-item"><span className="legend-node" />启用节点</span>
-        <span className="graph-legend-item"><span className="legend-node leaf" />无下游</span>
-        <span className="graph-legend-item"><span className="legend-node risk" />风险</span>
-        <span className="graph-legend-item"><span className="legend-node disabled" />禁用</span>
-        <span className="graph-legend-item"><span className="legend-node selected" />当前选中</span>
+      <div className="graph-legend-group" aria-label="包状态">
+        <span className="graph-legend-item"><span className="legend-node" />上游包</span>
+        <span className="graph-legend-item"><span className="legend-node leaf" />下游包</span>
+        <span className="graph-legend-item"><span className="legend-node disabled" />禁用包</span>
+        <span className="graph-legend-item"><span className="legend-node risk" />问题包</span>
       </div>
-      <div className="graph-legend-group" aria-label="路径颜色">
-        <span className="graph-legend-item"><span className="legend-edge" />普通依赖</span>
-        <span className="graph-legend-item"><span className="legend-edge leaf" />指向无下游</span>
-        <span className="graph-legend-item"><span className="legend-edge risk" />指向风险</span>
-        <span className="graph-legend-item"><span className="legend-edge disabled" />连接禁用</span>
-      </div>
-      <div className="graph-legend-group" aria-label="路径种类">
-        <span className="graph-legend-item"><span className="legend-edge" />实线必需</span>
-        <span className="graph-legend-item"><span className="legend-edge optional" />虚线可选</span>
-        <span className="graph-legend-item">箭头上游到下游</span>
+      <div className="graph-legend-group" aria-label="依赖类型">
+        <span className="graph-legend-item"><span className="legend-edge" />必需依赖</span>
+        <span className="graph-legend-item"><span className="legend-edge optional" />可选依赖</span>
       </div>
     </aside>
   );

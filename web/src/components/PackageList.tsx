@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { buildPackageExpansion, componentType, type PackageChipItem } from '../packageExpansion';
+import { buildPackageExpansion, type PackageChipItem } from '../packageExpansion';
 import type { ModNode, PackageSummary } from '../types';
 
 export function PackageRow({
@@ -61,7 +61,6 @@ export function PackageRow({
                   }}
                 >
                   <span className="component-name">{node.name}</span>
-                  <span className="component-meta">{componentType(node)}</span>
                 </button>
               ))
             ) : (

@@ -9,7 +9,7 @@ Windows 桌面工具，用于扫描 Stardew Valley 游戏根目录下的 `Mods` 
 - 选中节点后高亮前置依赖和依赖它的组件。
 - 支持搜索、状态筛选、图谱缩放和平移。
 - 关闭基础模组前先预览必需依赖的级联关闭范围。
-- 支持保存和应用配置组。
+- 支持保存和应用模组方案。
 - 应用变更前保存快照到 `%APPDATA%\ValleyModsManager\state.json`。
 - 从游戏根目录检测 SMAPI 痕迹，并在路线图中作为普通组件节点显示。
 
@@ -34,11 +34,13 @@ python ..\main.py --web-dev-url http://127.0.0.1:5173
 python main.py --summary --game-path "C:\Program Files (x86)\Steam\steamapps\common\Stardew Valley"
 ```
 
-运行测试：
+全部后端测试可在项目根目录运行，仅依赖 Python 标准库。
 
 ```powershell
-python -m unittest discover -s tests
+python check.py
 ```
+
+打包脚本先执行同一检查，失败即停止。修改依赖风险规则时，查看[判定位置、固定样例和反例复验步骤](docs/refactor/dependency-risk.md)。
 
 ## 打包
 

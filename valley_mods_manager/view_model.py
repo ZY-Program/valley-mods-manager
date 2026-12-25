@@ -13,16 +13,16 @@ from .graph_layout import (
 )
 from .models import DependencyRef, ModNode, ScanResult
 from .package_summary import PackageSummary, build_package_summaries
-from .state import Profile
+from .state import ModScheme
 
 
 STATUS_FILTERS = ["全部", "启用", "禁用", "风险", "DLL", "内容包"]
 
 
-def profiles_dto(profiles: Mapping[str, Profile]) -> list[dict[str, Any]]:
+def schemes_dto(schemes: Mapping[str, ModScheme]) -> list[dict[str, Any]]:
     return [
-        profile.to_dict()
-        for _, profile in sorted(profiles.items(), key=lambda item: item[0].lower())
+        scheme.to_dict()
+        for _, scheme in sorted(schemes.items(), key=lambda item: item[0].lower())
     ]
 
 
@@ -32,7 +32,7 @@ def build_view_model(
     game_path: str,
     search_text: str,
     status_filter: str,
-    profiles: Mapping[str, Profile],
+    schemes: Mapping[str, ModScheme],
 ) -> dict[str, Any]:
     if not scan:
         return {
@@ -48,7 +48,7 @@ def build_view_model(
             "graph_packages": [],
             "layout": None,
             "total_package_count": 0,
-            "profiles": profiles_dto(profiles),
+            "schemes": schemes_dto(schemes),
             "parse_errors": [],
         }
 
@@ -85,7 +85,7 @@ def build_view_model(
         "graph_packages": [package_dto(summary) for summary in graph_packages],
         "layout": layout_dto(pkg_layout),
         "total_package_count": len(scan.top_dirs),
-        "profiles": profiles_dto(profiles),
+        "schemes": schemes_dto(schemes),
         "parse_errors": [
             {
                 "path": str(error.path),

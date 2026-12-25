@@ -11,7 +11,7 @@ from .models import ScanResult
 
 
 @dataclass
-class Profile:
+class ModScheme:
     name: str
     mods_path: str
     enabled_top_dirs: list[str]
@@ -21,7 +21,7 @@ class Profile:
     game_path: str = ""
 
     @classmethod
-    def from_scan(cls, name: str, scan: ScanResult, note: str = "") -> "Profile":
+    def from_scan(cls, name: str, scan: ScanResult, note: str = "") -> "ModScheme":
         enabled = sorted(key for key, state in scan.top_dirs.items() if state.enabled)
         disabled = sorted(key for key, state in scan.top_dirs.items() if not state.enabled)
         return cls(
@@ -46,7 +46,7 @@ class Profile:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "Profile":
+    def from_dict(cls, data: dict[str, Any]) -> "ModScheme":
         return cls(
             name=str(data["name"]),
             game_path=str(data.get("game_path") or ""),
@@ -62,8 +62,8 @@ class Profile:
 class StateData:
     last_game_path: str = ""
     last_mods_path: str = ""
-    profiles: dict[str, Profile] = field(default_factory=dict)
-    snapshots: list[Profile] = field(default_factory=list)
+    schemes: dict[str, ModScheme] = field(default_factory=dict)
+    snapshots: list[ModScheme] = field(default_factory=list)
 
 
 class StateStore:
@@ -77,18 +77,21 @@ class StateStore:
             return
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
-            profiles = {
-                name: Profile.from_dict(profile)
-                for name, profile in (raw.get("profiles") or {}).items()
+            raw_schemes = raw.get("schemes")
+            if raw_schemes is None:
+                raw_schemes = raw.get("profiles") or {}
+            schemes = {
+                name: ModScheme.from_dict(scheme)
+                for name, scheme in raw_schemes.items()
             }
-            snapshots = [Profile.from_dict(item) for item in raw.get("snapshots") or []]
+            snapshots = [ModScheme.from_dict(item) for item in raw.get("snapshots") or []]
             last_game_path = str(raw.get("last_game_path") or "")
             if not last_game_path and raw.get("last_mods_path"):
                 last_game_path = _game_path_from_stored_path(Path(str(raw.get("last_mods_path") or "")))
             self.data = StateData(
                 last_game_path=last_game_path,
                 last_mods_path=str(raw.get("last_mods_path") or ""),
-                profiles=profiles,
+                schemes=schemes,
                 snapshots=snapshots,
             )
         except Exception:  # noqa: BLE001 - start with clean state if corrupt.
@@ -99,7 +102,7 @@ class StateStore:
         payload = {
             "last_game_path": self.data.last_game_path,
             "last_mods_path": self.data.last_mods_path,
-            "profiles": {name: profile.to_dict() for name, profile in self.data.profiles.items()},
+            "schemes": {name: scheme.to_dict() for name, scheme in self.data.schemes.items()},
             "snapshots": [snapshot.to_dict() for snapshot in self.data.snapshots[-20:]],
         }
         self.path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -113,13 +116,13 @@ class StateStore:
         self.data.last_mods_path = str(game_path / "Mods")
         self.save()
 
-    def save_profile(self, profile: Profile) -> None:
-        self.data.profiles[profile.name] = profile
+    def save_scheme(self, scheme: ModScheme) -> None:
+        self.data.schemes[scheme.name] = scheme
         self.save()
 
-    def save_snapshot(self, scan: ScanResult, reason: str) -> Profile:
+    def save_snapshot(self, scan: ScanResult, reason: str) -> ModScheme:
         name = f"snapshot-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
-        snapshot = Profile.from_scan(name=name, scan=scan, note=reason)
+        snapshot = ModScheme.from_scan(name=name, scan=scan, note=reason)
         self.data.snapshots.append(snapshot)
         self.save()
         return snapshot

@@ -42,7 +42,7 @@
 
 - 保持 pywebview 方法名和返回 DTO 不变。
 - 将初始状态、筛选结果、计划预览等 DTO 组装移到 view model 模块。
-- 将扫描、筛选、配置组、计划生成和应用的流程编排移到 service 层。
+- 将扫描、筛选、模组方案、计划生成和应用的流程编排移到 service 层。
 - `WebApi` 只负责接收前端请求、调用 service、返回可序列化结果。
 
 ### 阶段 2：领域逻辑边界整理
@@ -64,7 +64,7 @@
   - `npm.cmd run typecheck`
 - 涉及空白、行尾或格式化清理时，额外运行 `git diff --check`。
 - 前端拆分优先补覆盖选择同步、包展开、图关联集合的测试。
-- 后端拆分优先补覆盖初始状态、筛选结果、计划一次性应用、配置组保存和应用的测试。
+- 后端拆分优先补覆盖初始状态、筛选结果、计划一次性应用、模组方案保存和应用的测试。
 - 提交顺序建议：设计文档 -> 当前前端交互提交 -> 前端结构拆分 -> 前端状态抽离 -> 后端 API/service 拆分 -> 后端领域逻辑整理。
 
 ## API 兼容规则
@@ -75,10 +75,10 @@
 - `scan_game_path`
 - `set_filter`
 - `choose_game_directory`
-- `save_profile`
+- `save_scheme`
 - `plan_disable_top`
 - `plan_enable_top`
-- `plan_apply_profile`
+- `plan_apply_scheme`
 - `apply_plan`
 
 任何 API 名称、参数或 DTO 字段的破坏性变化，都必须延后到单独阶段，并配套迁移说明、前端类型更新和回归测试。

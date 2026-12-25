@@ -41,7 +41,7 @@ export function DetailsPanel({
   }
 
   if (selectedPackage && selectedComponentUid && selectedComponent) {
-    return <ComponentDetail node={selectedComponent} selectedPackage={selectedPackage} nodeMap={nodeMap} onBack={onClearComponent} onDisable={onDisable} onEnable={onEnable} />;
+    return <ComponentDetail node={selectedComponent} selectedPackage={selectedPackage} nodeMap={nodeMap} onBack={onClearComponent} />;
   }
 
   if (selectedPackage) {
@@ -54,8 +54,7 @@ export function DetailsPanel({
       <InfoRows
         rows={[
           ['组件', String(state?.summary.manifest_count ?? 0)],
-          ['顶层模组组', String(state?.summary.top_dir_count ?? 0)],
-          ['SMAPI', state?.summary.smapi && state.summary.smapi.installed ? '已检测到' : '未检测到']
+          ['顶层模组组', String(state?.summary.top_dir_count ?? 0)]
         ]}
       />
       {state?.parse_errors.length ? <IssueList title="解析错误" values={state.parse_errors.map((item) => `${item.path}: ${item.message}`)} /> : null}
@@ -108,7 +107,7 @@ function PackageOverview({
           ['路线', selectedPackage.route_badge]
         ]}
       />
-      <PreviewStateSwitch enabled={selectedPackage.enabled} onDisable={onDisable} onEnable={onEnable} />
+      <StateSwitch enabled={selectedPackage.enabled} onDisable={onDisable} onEnable={onEnable} />
       {componentNames.length > 1 ? (
         <div className="issue-list">
           <h3>包内组件</h3>
@@ -156,16 +155,12 @@ function ComponentDetail({
   node,
   selectedPackage,
   nodeMap,
-  onBack,
-  onDisable,
-  onEnable
+  onBack
 }: {
   node: ModNode;
   selectedPackage: PackageSummary;
   nodeMap: Map<string, ModNode>;
   onBack: () => void;
-  onDisable: () => void;
-  onEnable: () => void;
 }) {
   const depItems = node.dependencies.map((dep) => {
     const depNode = nodeMap.get(dep.unique_id);
@@ -208,23 +203,22 @@ function ComponentDetail({
           ['路线', selectedPackage.route_badge]
         ]}
       />
-      <PreviewStateSwitch enabled={node.enabled} onDisable={onDisable} onEnable={onEnable} />
       {depItems.length ? <StyledIssueList title="上游" items={depItems} /> : null}
       {dependentItems.length ? <StyledIssueList title="下游" items={dependentItems} /> : null}
     </section>
   );
 }
 
-function PreviewStateSwitch({ enabled, onDisable, onEnable }: { enabled: boolean; onDisable: () => void; onEnable: () => void }) {
+function StateSwitch({ enabled, onDisable, onEnable }: { enabled: boolean; onDisable: () => void; onEnable: () => void }) {
   return (
-    <dl className="detail-state-row" aria-label="启用状态预览">
+    <dl className="detail-state-row" aria-label="启用状态">
       <div>
         <dt>启用状态</dt>
         <dd>
-          <div className="preview-state-switch" role="group" aria-label="状态切换预览">
+          <div className="state-switch" role="group" aria-label="状态切换">
             <button
               type="button"
-              className={`preview-state-option off ${enabled ? '' : 'is-active'}`}
+              className={`state-option off ${enabled ? '' : 'is-active'}`}
               onClick={enabled ? onDisable : undefined}
               disabled={!enabled}
               aria-pressed={!enabled}
@@ -233,7 +227,7 @@ function PreviewStateSwitch({ enabled, onDisable, onEnable }: { enabled: boolean
             </button>
             <button
               type="button"
-              className={`preview-state-option on ${enabled ? 'is-active' : ''}`}
+              className={`state-option on ${enabled ? 'is-active' : ''}`}
               onClick={enabled ? undefined : onEnable}
               disabled={enabled}
               aria-pressed={enabled}
@@ -241,7 +235,6 @@ function PreviewStateSwitch({ enabled, onDisable, onEnable }: { enabled: boolean
               启用
             </button>
           </div>
-          <span className="preview-state-note">仅预览，不直接执行</span>
         </dd>
       </div>
     </dl>
