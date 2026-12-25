@@ -2,6 +2,8 @@
 
 Windows 桌面工具，用于扫描 Stardew Valley 游戏根目录下的 `Mods` 目录、绘制模组依赖路线图，并在确认后通过“文件夹名前加点号”的方式启用/禁用顶层模组组。当前默认界面使用 pywebview 承载 React/Vite 前端。
 
+![Valley Mods Manager dependency graph](docs/images/valley-mods-manager.png)
+
 ## 功能
 
 - 递归解析 `manifest.json`，支持注释和尾随逗号。
